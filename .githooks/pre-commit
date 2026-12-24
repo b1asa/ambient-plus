@@ -1,0 +1,16 @@
+#!/bin/sh
+# Before each commit: nothing of other projects' code or names (the independence check, kept outside the repo, when
+# it's there), and README.md, the GitHub front page, still matching the code (test/readme_check.py, once README.md
+# exists). Turned on per clone with: git config core.hooksPath .githooks
+# To commit anyway, once: git commit --no-verify
+cd "$(git rev-parse --show-toplevel)" || exit 1
+CHECK=../ambient-plus-notes/tools/independence_check.py
+if [ -f "$CHECK" ]; then
+    python3 -I "$CHECK" --new . >/dev/null || { python3 -I "$CHECK" --new . | grep -E "FAIL|check:" >&2; exit 1; }
+fi
+if [ -f README.md ]; then
+    python3 test/readme_check.py || {
+        echo "pre-commit: fix what it names above, or commit with --no-verify to skip this once" >&2
+        exit 1
+    }
+fi

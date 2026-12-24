@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     The package keeps the ID lightvibes.app because CarPlay Ultra-Lite finds the lighting app by it. The code is in
+     ambientplus.app, so every class is named in full. @VERSION@ and @CODE@ come from VERSION, filled in by the build. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="lightvibes.app"
+    android:versionCode="@CODE@"
+    android:versionName="@VERSION@">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
+    <!-- this head unit checks it in Activity.finish(), so the back button needs it -->
+    <uses-permission android:name="android.permission.GET_TASKS" />
+    <application
+        android:label="Ambient+"
+        android:icon="@drawable/ic_app"
+        android:theme="@android:style/Theme.Holo.NoActionBar"
+        android:allowBackup="false">
+        <meta-data android:name="android.max_aspect" android:value="4.0" />
+        <activity
+            android:name="ambientplus.app.LightsActivity"
+            android:label="Ambient+"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboardHidden|orientation|screenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name="ambientplus.app.NowPlayingProvider"
+            android:authorities="ambientplus.nowplaying"
+            android:exported="true" />
+    </application>
+</manifest>

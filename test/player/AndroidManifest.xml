@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later. A pretend music player for test/player_emulator_test.sh. Never shipped. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ambientplus.testplayer"
+    android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
+    <application android:label="Test player">
+        <service android:name=".Player" android:exported="true" />
+        <receiver android:name=".Buttons" />
+    </application>
+</manifest>

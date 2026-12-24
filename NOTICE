@@ -1,0 +1,27 @@
+Ambient+
+Copyright (C) 2026 Ambient+ contributors
+
+Ambient+ is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License, in the file
+LICENSE, for more details.
+
+Code from others
+----------------
+
+The Ambient+ service for the car is built with code from two other projects, each under its own license. Their
+license texts are shipped word for word, from the projects' own files, in the app (Settings > About Ambient+ >
+Open-source licenses) and in the source package (third_party/). build.sh fetches them at these commits:
+
+- tinyalsa (audio capture), https://github.com/tinyalsa/tinyalsa, commit a7cd26a17fe2add2ff38d2f281ed0b919187a068.
+  Copyright 2011, The Android Open Source Project; copyright (c) 2019, The Linux Foundation. BSD 3-Clause license:
+  third_party/tinyalsa/NOTICE.
+
+- stb_image (reading album art), https://github.com/nothings/stb, commit 21866938dc8288aec83f31bb02e655a0d3847cd7.
+  Copyright (c) 2017 Sean Barrett. MIT license, or public domain, at the user's choice: third_party/stb/LICENSE.
+
+Trademarks
+----------
+
+Kia, Hyundai, CarPlay and Android Auto are trademarks of their owners, who don't make or endorse Ambient+.

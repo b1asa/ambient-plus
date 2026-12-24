@@ -1,0 +1,35 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Ambient+ as a NEMESIS package of its own. There is no [patch], [file] or [prop] section on purpose: nothing of the head
+; unit's own software is changed, so nothing of ours has a part in its start. @VERSION@, @OS@ and @MODELS@ are filled in
+; by tools/nemesis_package.py.
+[nemesis]
+version=1.2
+id=ambient.plus
+name=Ambient+
+favicon=icon.png
+type=application,service
+package-version=@VERSION@
+short-desc="Lights the ambient lighting from your music and driving."
+detailed-desc="Follows the beat, the song's colors or the drive. Changes nothing in the car's own software: a service and an app, removed again without a trace. Not together with Ambient+ or another lighting mod in HMG-API."
+changelog="First release"
+os="@OS@"
+models="@MODELS@"
+depends="usb-handler@>=1.17.2,!hmgapi.ambient-plus"
+preinstall=scripts/pre.sh
+postinstall=scripts/post.sh
+preuninstall=scripts/preun.sh
+postuninstall=scripts/postun.sh
+
+[app.0]
+kind=apk
+path=app/AmbientPlus.apk
+package=lightvibes.app
+component=lightvibes.app/ambientplus.app.LightsActivity
+uid=root
+
+[service.0]
+name=ambientd
+kind=sh
+path=svc/ambientd.sh
+uid=root
+mode=restart

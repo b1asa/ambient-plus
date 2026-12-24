@@ -1,0 +1,39 @@
+{
+  "id": "ambient-plus",
+  "name": "Ambient+",
+  "hmgapi": ">=1.0.0",
+  "authors": ["Ambient+ contributors"],
+  "license": "GPL-3.0-or-later",
+  "description": "Ambient+ lights the car's ambient lighting from the music, from the driving, or from both. Music modes: Auto, the default, follows the beat, the bars and the sections of each song in the colors of the playing song's album art, and is calmer while driving unless the car is in Park; Frequencies, Pulse and Color Steps react to beats and to frequency bands. Driving modes color the light by speed, by motor power or by efficiency. Hybrid modes: Night Drive (color by speed, brightness by the music) and Drive Mode Pulse. The album art comes from CarPlay and Android Auto through hooks in the car's apps for them that only read (nothing in them is changed), and from the head unit's other players when they give Android their song's cover. No microphone is used. AM/FM and SiriusXM are not supported. While another lighting mod is installed, Ambient+ leaves the light alone. Tested in a Kia EV6. For Kia and Hyundai cars with a Gen5W navigation head unit and ambient lighting whose color can be chosen.",
+  "live": true,
+  "apps": [
+    {"package": "lightvibes.app", "apk": "app/AmbientPlus.apk"}
+  ],
+  "services": [
+    {"name": "lights", "script": "lights.sh", "user": "root", "restart": true, "start": "android"}
+  ],
+  "vehicle": {"read": ["speed", "gear.park"]},
+  "hooks": {
+    "jar": "hooks.jar",
+    "entry": "ambientplus.hooks.AmbientPlusHooks",
+    "points": {
+      "dipo.iap2_listener.notify": "observe",
+      "dipo.iap2_listener.disconnected": "observe",
+      "gpm.receiver.destroy": "observe",
+      "gpm.receiver_service.disconnected": "observe"
+    }
+  },
+  "provides": {
+    "launcher": [
+      {
+        "title": "Ambient+",
+        "package": "lightvibes.app",
+        "class": "ambientplus.app.LightsActivity",
+        "icon": "icons/tile.png",
+        "icon_night": "icons/tile.png",
+        "icon_disabled": "icons/tile_disabled.png",
+        "icon_disabled_night": "icons/tile_disabled.png"
+      }
+    ]
+  }
+}

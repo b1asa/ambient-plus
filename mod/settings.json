@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "settings": [
+    {
+      "key": "carplay_art",
+      "type": "toggle",
+      "default": true,
+      "title": "Album art from CarPlay",
+      "apply": "restart",
+      "description": "A hook in the CarPlay app that only reads (nothing in it is changed): the playing song's cover, as the phone sends it to the car, goes to Ambient+ for its colours. Off: Ambient+ uses your own colours. Turning it off takes effect at once. Wireless CarPlay needs the Wireless CarPlay mod's \"Song, artist and album art\" setting on."
+    },
+    {
+      "key": "androidauto_art",
+      "type": "toggle",
+      "default": true,
+      "title": "Album art from Android Auto",
+      "apply": "restart",
+      "description": "A hook in the Android Auto app that only reads (nothing in it is changed): the playing song's cover, as the phone sends it to the car, goes to Ambient+ for its colours. Off: Ambient+ uses your own colours. Turning it off takes effect at once."
+    },
+    {
+      "key": "players_art",
+      "type": "toggle",
+      "default": false,
+      "title": "Album art from other players",
+      "apply": "live",
+      "description": "Off unless you turn it on. The cover of what plays on the head unit itself (USB, Bluetooth, an app), when its player gives Android one, as a lock screen would show it. No hook: nothing in the players is changed. Many players, and most Bluetooth connections, give no cover: Ambient+ then uses your own colours."
+    }
+  ]
+}

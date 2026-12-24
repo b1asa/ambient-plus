@@ -1,0 +1,12 @@
+build/
+dist/
+.DS_Store
+CLAUDE.md
+*.keystore
+*.key
+__pycache__/
+third_party/
+*.raw
+research/
+archive/
+core
