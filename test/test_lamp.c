@@ -404,7 +404,7 @@ static void timing_in(const char *mode) {
     const Part test[] = {
         { 0, 0, HUSH, NULL, NULL, 0 },
         { 1000, 0, HUSH, "lamp_test", until, 0 },   /* 1 the button is pressed, nothing plays */
-        { 1500, 0, HUSH, NULL, NULL, 0 },           /* 2 */
+        { strcmp(mode, "rainbow") ? 1500 : 1750, 0, HUSH, NULL, NULL, 0 },     /* 2 an effect looks at the settings every 500 ms */
         { 4000, 44100, CLICKS, NULL, NULL, 0 },     /* 3 a click track, which is never 2 s of unbroken sound */
         { 5500, 44100, CLICKS, NULL, NULL, 0 },     /* 4 */
         { 8000, 0, HUSH, NULL, NULL, 0 },           /* 5 */
@@ -427,6 +427,28 @@ static void effect_settings(const char *mode, int c1, int c2, int speed, int lo,
     snprintf(C.mode, sizeof C.mode, "%s", mode);
     C.effect_color1 = c1; C.effect_color2 = c2; C.effect_speed = speed;
     C.bright_min = lo; C.bright_max = hi;
+}
+
+/* A drive at one power, then from 3 s on at another, with the motors' totals in whole Wh: how many ms until 80% of the
+   change shows (9999: never), and the furthest off (kW) while it was the same for a while. */
+static int power_drive(double from, double to, double front, int car, int look, int phase, double *off) {
+    double wh[2] = { 5000 + phase * .1, 800 + phase * .37 }, kw;
+    long told[2] = { 5000, 800 };
+    int shown = 9999;
+    *off = 0;
+    power_reset();
+    for (int ms = 0; ms < 8000; ms++) {
+        double now = ms < 3000 ? from : to;
+        wh[0] += now * front / 3600;
+        wh[1] += now * (1 - front) / 3600;
+        for (int k = 0; k < 2; k++) if (ms % car == (phase * (7 + 6 * k)) % car) told[k] = (long)floor(wh[k]);
+        if (ms % look) continue;
+        for (int k = 0; k < 2; k++) power_add(k, 10000 + ms, told[k]);
+        if (!power_now(10000 + ms, &kw)) continue;
+        if (ms >= 3000 && shown == 9999 && fabs(kw - from) >= .8 * fabs(to - from)) shown = ms - 3000;
+        if (((ms > 1900 && ms < 3000) || ms > 6500) && fabs(kw - now) > *off) *off = fabs(kw - now);
+    }
+    return shown;
 }
 
 /* no argument: everything; `logic`, `songs MODE` or `timing MODE`: that part, so the parts can run side by side */
@@ -527,16 +549,37 @@ int main(int argc, char **argv) {
     CHECK(speed_wheel_index(49 * KMH_PER_MPH) == 44 && speed_wheel_index(50 * KMH_PER_MPH) == 22, "low = high = 50 mph: %d, %d",
           speed_wheel_index(49 * KMH_PER_MPH), speed_wheel_index(50 * KMH_PER_MPH));
 
-    /* ---------- power from the energy total ---------- */
+    /* ---------- power from the motors' totals ---------- */
     double kw = 0;
     power_reset();
-    CHECK(!power_add(1000, 5000, &kw), "power from one sample");
-    CHECK(!power_add(1250, 5001, &kw), "power over under a second");
-    CHECK(power_add(2000, 5005, &kw) && kw > 17.9 && kw < 18.1, "5 Wh in 1 s: %.2f kW", kw);
-    CHECK(power_add(2250, 5006, &kw) && kw > 17.9 && kw < 18.1, "from the 1250 ms sample: %.2f kW", kw);
-    CHECK(power_add(3250, 5000, &kw) && kw < 0, "regeneration: %.2f kW", kw);
-    CHECK(!power_add(4000, 100, &kw), "a total that fell: no value");
-    CHECK(power_add(5000, 105, &kw) && kw > 17.9 && kw < 18.1, "the samples restart from the fallen total: %.2f kW", kw);
+    CHECK(!power_now(1000, &kw), "power without a sample");
+    power_add(0, 1000, 5000); power_add(1, 1000, 80);
+    CHECK(!power_now(1900, &kw), "power in under a second");
+    CHECK(power_now(2000, &kw) && kw == 0, "standing: %.2f kW", kw);
+    /* rows: kW before and after, the front motor's share, the car's own pace (ms), how often it's read (ms), and what must
+       hold: most of the change shown after so many ms, and never further off (kW) while the power stays the same */
+    static const struct { double from, to, front; int car, look, shown, off; } drives[] = {
+        { 0, 100, 0, 10, 100, 550, 8 }, { 100, 0, 0, 10, 100, 550, 8 }, { 0, 100, .4, 10, 100, 650, 10 },
+        { 80, -50, .4, 10, 100, 650, 10 }, { 0, 40, .4, 10, 100, 1100, 8 }, { 5, 30, 0, 10, 100, 900, 4 }, { 30, 5, 0, 10, 100, 1000, 4 },
+        { 0, 100, 0, 200, 100, 850, 30 }, { 0, 100, 0, 500, 100, 1700, 20 }, { 0, 100, 0, 1000, 100, 2200, 20 },
+        { 0, 100, 0, 10, 270, 1900, 8 },        /* without the helper */
+    };
+    for (int i = 0; i < (int)(sizeof drives / sizeof drives[0]); i++)
+        for (int phase = 0; phase < 10; phase++) {
+            double off;
+            int shown = power_drive(drives[i].from, drives[i].to, drives[i].front, drives[i].car, drives[i].look, phase, &off);
+            CHECK(shown <= drives[i].shown && off <= drives[i].off, "%.0f to %.0f kW, front %.1f, a car of %d ms read every %d ms, phase %d: shown after %d ms, %.1f kW off",
+                  drives[i].from, drives[i].to, drives[i].front, drives[i].car, drives[i].look, phase, shown, off);
+        }
+    /* nobody read the totals for 10 s at 60 kW: not taken for all of it in a second */
+    power_reset();
+    for (int ms = 0; ms <= 3000; ms += 100) power_add(1, 1000 + ms, 5000 + ms / 60);
+    power_add(1, 14000, 5000 + 13000 / 60);
+    CHECK(power_now(14000, &kw) && fabs(kw - 60) < 6, "after 10 s without a reading: %.2f kW", kw);
+    power_add(1, 14100, 20);
+    CHECK(!power_now(14100, &kw), "a total that restarted: %.2f kW", kw);
+    for (int ms = 100; ms <= 2000; ms += 100) power_add(1, 14100 + ms, 20 + ms / 100);
+    CHECK(power_now(16100, &kw) && fabs(kw - 36) < 2, "on from the restarted total: %.2f kW", kw);
 
     /* ---------- the car's average efficiency ---------- */
     CHECK(fabs(avg_eff_of(2, 26, 0) - 2.6) < 1e-9, "unit 2, 26: %f", avg_eff_of(2, 26, 0));

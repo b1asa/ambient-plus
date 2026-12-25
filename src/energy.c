@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,7 +17,7 @@
 #include "ambientd.h"
 
 #define ENERGY_TICK_MS 250
-#define POWER_SPAN_MS 1000
+#define POWER_TICK_MS 100
 #define TRIP_MIN_TENTHS 5
 #define HIST_MAX_ROWS 28800     /* 8 hours, one row a second */
 #define HIST_KEEP_ROWS 60       /* a drive shorter than a minute isn't kept */
@@ -24,8 +25,27 @@
 
 int trip_scale = 185;   /* percent: the motors' energy leaves out the rest the battery supplies (one drive, 2026-11-07) */
 
-/* getHEVStatus(flag): transaction 3. The reply's first word after the status is the value, ffffffff for none. */
+/* The lamp's helper asks the car itself, in well under 1 ms: 1 a value, 0 the car has none, -1 not answered here */
+static volatile int hev_helped;     /* the last value came that way */
+
+static int hev_ask(int flag, int *v) {
+    char q[16], a[64], w[24], *e;
+    int f;
+    snprintf(q, sizeof q, "hev.%d", flag);
+    if (!car_link_ask(q, a, sizeof a) || sscanf(a, "hev.%d %23s", &f, w) != 2 || f != flag) return -1;
+    if (!strcmp(w, "-")) return 0;
+    long x = strtol(w, &e, 10);
+    if (*e) return -1;
+    *v = (int)x;
+    return 1;
+}
+
+/* getHEVStatus(flag): transaction 3. Without the helper through `service call`, which starts a program each time: the
+   reply's first word after the status is the value, ffffffff for none. */
 int hev_get(int flag, int *v) {
+    int r = hev_ask(flag, v);
+    hev_helped = r >= 0;
+    if (r >= 0) return r;
     char f[12], out[512];
     snprintf(f, sizeof f, "%d", flag);
     char *argv[] = { P.service, "call", "com.hkmc.micom.hev", "3", "i32", f, NULL };
@@ -40,23 +60,63 @@ int hev_get(int flag, int *v) {
     return 1;
 }
 
-/* ---------- power from the energy total: the change over about a second ---------- */
+/* ---------- power from the motors' energy totals ----------
+   The totals count whole Wh, so power is how fast they change, timed from one change to another: a calm value over at
+   least 0.6 s, and a quick, rougher one over at least 0.3 s (three readings, where those come slower). The calm one counts
+   until the two clearly differ: then the car's power has just changed, and the quick one leads. */
+#define POWER_CALM_MS 600
+#define POWER_QUICK_MS 300
+#define POWER_REST_MS 1000          /* a total that stood still this long: no power */
 #define PW_N 32
-static struct { long long t, wh; } pw[PW_N];
-static int pw_n;
+typedef struct { int n; struct { long long t, before; long wh; } at[PW_N]; } Changes;   /* before: last seen without it */
+static Changes pw[2];               /* each motor's, the oldest first */
+static long long pw_first, pw_seen[2], pw_gap;
 
-void power_reset(void) { pw_n = 0; }
+void power_reset(void) { pw[0].n = pw[1].n = 0; pw_first = 0; }
 
-int power_add(long long t, long long wh, double *kw) {
-    if (pw_n && (wh < pw[pw_n - 1].wh - 1000 || t < pw[pw_n - 1].t)) pw_n = 0;
-    if (pw_n == PW_N) { memmove(pw, pw + 1, (PW_N - 1) * sizeof pw[0]); pw_n--; }
-    pw[pw_n].t = t; pw[pw_n].wh = wh; pw_n++;
-    int k = -1;
-    for (int i = pw_n - 2; i >= 0; i--) if (t - pw[i].t >= POWER_SPAN_MS) { k = i; break; }
-    if (k < 0) return 0;
-    double dt = (t - pw[k].t) / 1000.0, v = dt > 0 ? (wh - pw[k].wh) * 3.6 / dt : 0;
-    if (dt <= 0 || v > 700 || v < -400) { pw[0] = pw[pw_n - 1]; pw_n = 1; return 0; }
-    *kw = v;
+void power_add(int motor, long long t, long wh) {
+    Changes *c = &pw[motor];
+    if (c->n && (labs(wh - c->at[c->n - 1].wh) > 500 || t < pw_seen[motor])) power_reset();    /* the total restarted */
+    if (!pw_first) pw_first = t;
+    if (c->n) pw_gap = t - pw_seen[motor];
+    if (!c->n || wh != c->at[c->n - 1].wh) {
+        if (c->n == PW_N) memmove(c->at, c->at + 1, --c->n * sizeof c->at[0]);
+        c->at[c->n].before = c->n ? pw_seen[motor] : t;
+        c->at[c->n].t = t;
+        c->at[c->n++].wh = wh;
+    }
+    pw_seen[motor] = t;
+}
+
+/* one motor's kW, over at least that long */
+static double motor_kw(const Changes *c, long long t, int over) {
+    int last = c->n - 1, i = last;
+    if (last < 1) return 0;
+    do i--; while (i > 0 && c->at[last].t - c->at[i].t < over);
+    double ms = c->at[last].t - c->at[i].t, still = c->at[i + 1].before - c->at[i].t - POWER_REST_MS;
+    if (still > 0) ms -= still;     /* it was standing: what came next gathered in a second at most */
+    if (ms < 1) return 0;
+    double kw = (c->at[last].wh - c->at[i].wh) * 3600.0 / ms, usual = ms / (last - i), quiet = t - c->at[last].t;
+    if (usual > POWER_REST_MS) usual = POWER_REST_MS;
+    if (quiet > usual + POWER_REST_MS) return 0;
+    if (quiet > usual) {            /* the next change is late: less power by now, at most a Wh in the time since */
+        double most = 3600 / (quiet - usual);
+        kw *= usual / quiet;
+        kw = kw > most ? most : kw < -most ? -most : kw;
+    }
+    return kw;
+}
+
+/* 0: not a second of samples yet, or more than any car does */
+int power_now(long long t, double *kw) {
+    if (!pw_first || t - pw_first < POWER_REST_MS) return 0;
+    int three = (int)(3 * pw_gap) - 20, q = three > POWER_QUICK_MS ? three : POWER_QUICK_MS, c = three > POWER_CALM_MS ? three : POWER_CALM_MS;
+    double calm = motor_kw(&pw[0], t, c) + motor_kw(&pw[1], t, c);
+    double more = motor_kw(&pw[0], t, q) + motor_kw(&pw[1], t, q) - calm;
+    double rough = 8 + fabs(calm) / 10;     /* what whole Wh and uneven answers alone can make them differ */
+    if (fabs(more) > rough) calm += more > 0 ? more - rough : more + rough;
+    if (calm > 700 || calm < -400) { power_reset(); return 0; }
+    *kw = calm;
     return 1;
 }
 
@@ -72,10 +132,11 @@ static struct {
     long motor, regen;          /* Wh this trip */
     double clim;
     int ready;                  /* 1 READY, 0 not, -1 unknown */
-    int have_prev; long prev[4];
+    int have_net, have_gen; long prev[4];
     int clim_w, m[4];
     long long last_full, last_change, last_save;
     double kw; long long kw_at;
+    int asked, moved;           /* samples since the last full one, and those in which a motor's total had changed */
     int new_trip;
 } T = { .odo = -1, .odo_start = -1, .ready = -1 };
 
@@ -113,6 +174,10 @@ static void publish_units(int u) {
     chmod(P.pub, 0755);
 }
 
+/* the second in which the motors' totals changed most often, and how often they were read then: how fast the car is */
+static int pace[2];
+void power_pace(int *changes, int *reads) { *changes = pace[0]; *reads = pace[1]; }
+
 static void energy_log(long long t) {
     char path[300], old[310], clock[16];
     if (!data_room) return;
@@ -125,21 +190,27 @@ static void energy_log(long long t) {
     struct tm tm;
     localtime_r(&now, &tm);
     strftime(clock, sizeof clock, "%H:%M:%S", &tm);
-    fprintf(f, "%s t=%lld odo=%ld m1=%d m2=%d g1=%d g2=%d clim=%d | mot=%ld gen=%ld kw=%.1f\n", clock, t, T.odo, T.m[0], T.m[1],
-            T.m[2], T.m[3], T.clim_w, T.motor, T.regen, T.kw_at && t - T.kw_at < 2000 ? T.kw : 0.0);
+    fprintf(f, "%s t=%lld odo=%ld m1=%d m2=%d g1=%d g2=%d clim=%d | mot=%ld gen=%ld kw=%.1f new=%d/%d\n", clock, t, T.odo, T.m[0], T.m[1],
+            T.m[2], T.m[3], T.clim_w, T.motor, T.regen, T.kw_at && t - T.kw_at < 2000 ? T.kw : 0.0, T.moved, T.asked);
     fclose(f);
 }
 
-/* one sample (4 a second); a full one (once a second) also reads READY, the odometer, the climate and the units */
+/* one sample, of the motors' totals; a full one (once a second) also reads what they regenerated, READY, the odometer,
+   the climate and the units */
 void energy_sample(int full) {
-    long long t = now_ms();
     int m[4];
-    int ok = hev_get(71, &m[0]) && hev_get(72, &m[1]) && hev_get(89, &m[2]) && hev_get(90, &m[3]);
+    long long at[2];
+    int net = hev_get(71, &m[0]);
+    at[0] = now_ms();
+    net = net && hev_get(72, &m[1]);
+    at[1] = now_ms();
+    int gen = full && net && hev_get(89, &m[2]) && hev_get(90, &m[3]);
     int r = -1, o = -1, c = -1, u = -1;
     int have_r = full && hev_get(44, &r) && (r == 0 || r == 1);
     int have_o = full && hev_get(31, &o);
     int have_c = full && hev_get(66, &c) && c >= 0 && c <= 20000;
     int have_u = full && hev_get(12, &u) && (u == 1 || u == 2);
+    long long t = now_ms();
     pthread_mutex_lock(&T_lock);
     int changed = 0;
     if (have_r) {
@@ -159,20 +230,33 @@ void energy_sample(int full) {
         T.last_full = t;
     }
     if (have_u && u != car_unit) { car_unit = u; publish_units(u); }
-    if (ok) {
-        if (T.have_prev) {
-            long d[4] = { net_step(T.prev[0], m[0]), net_step(T.prev[1], m[1]), regen_step(T.prev[2], m[2]), regen_step(T.prev[3], m[3]) };
-            T.motor += d[0] + d[1];
-            T.regen += d[2] + d[3];
-            if (d[0] || d[1] || d[2] || d[3]) changed = 1;
+    if (net) {
+        T.asked++;
+        if (T.have_net) {
+            long a = net_step(T.prev[0], m[0]), b = net_step(T.prev[1], m[1]);
+            T.motor += a + b;
+            if (a || b) { changed = 1; T.moved++; }
         }
-        for (int i = 0; i < 4; i++) { T.prev[i] = m[i]; T.m[i] = m[i]; }
-        T.have_prev = 1;
+        for (int i = 0; i < 2; i++) { T.prev[i] = T.m[i] = m[i]; power_add(i, at[i], m[i]); }
+        T.have_net = 1;
         double kw;
-        if (power_add(t, T.motor, &kw)) { T.kw = kw; T.kw_at = t; }
+        if (power_now(at[1], &kw)) { T.kw = kw; T.kw_at = at[1]; }
+    }
+    if (gen) {
+        if (T.have_gen) {
+            long g = regen_step(T.prev[2], m[2]) + regen_step(T.prev[3], m[3]);
+            T.regen += g;
+            if (g) changed = 1;
+        }
+        for (int i = 2; i < 4; i++) T.prev[i] = T.m[i] = m[i];
+        T.have_gen = 1;
     }
     if (changed) T.last_change = t;
-    if (full && ok && T.last_change && t - T.last_change <= 10000) energy_log(t);
+    if (full && net && T.last_change && t - T.last_change <= 10000) energy_log(t);
+    if (full) {
+        if (T.moved > pace[0]) { pace[0] = T.moved; pace[1] = T.asked; }
+        T.asked = T.moved = 0;
+    }
     if (T.new_trip || t - T.last_save >= 30000 || (changed && t - T.last_save >= 5000)) { T.new_trip = 0; trip_save(); }
     pthread_mutex_unlock(&T_lock);
 }
@@ -340,15 +424,19 @@ void history_hello(int fd) {
     pthread_mutex_unlock(&H_lock);
 }
 
-/* ---------- the sampler: its own thread, from the car's start to its stop, whatever the mode ---------- */
+/* ---------- the sampler: its own thread, from the car's start to its stop, whatever the mode ----------
+   While Power has the light it reads 10 times a second, if the helper answers, which starts no programs. */
+int energy_tick(void) { return hev_helped && !strcmp(C.mode, "power") ? POWER_TICK_MS : ENERGY_TICK_MS; }
+
 static void *energy_thread(void *arg) {
     (void)arg;
-    long long last_hist = 0;
-    for (int k = 0; !stop_flag; k++) {
+    long long last_full = 0;
+    while (!stop_flag) {
         long long t0 = now_ms();
-        energy_sample(k % 4 == 0);
-        if (now_ms() - last_hist >= 1000) { history_tick(); last_hist = now_ms(); }
-        long long left = ENERGY_TICK_MS - (now_ms() - t0);
+        int full = t0 - last_full >= 1000 - POWER_TICK_MS / 2;
+        energy_sample(full);
+        if (full) { history_tick(); last_full = t0; }
+        long long left = energy_tick() - (now_ms() - t0);
         if (left > 0) sleep_ms((int)left);
     }
     return NULL;

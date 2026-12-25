@@ -15,8 +15,8 @@ import java.io.PrintStream;
  *   cfg M D     lamp mode and its data (transaction 77: two ints)
  *   req         ask the lamp for its state (transaction 76; the reply shows in logcat)
  * A line ending in "sync" is answered "ok" once handled, whatever happened. "ready" is printed at the start.
- * Arguments: the light service's name (default com.hkmc.micom.system); then "ask", on NEMESIS, to answer questions about
- * the car as well (CarReadings).
+ * Arguments: the light service's name (default com.hkmc.micom.system); then "ask", to answer questions about the car as
+ * well (CarReadings).
  */
 public final class LampBridge {
     private static final String TOKEN = "com.hkmc.micom.ISystemService";

@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
     setvbuf(rep, NULL, _IOLBF, 0);
     must(argc > 1, "usage: test_nemesis test/nemesis_standin.py [part]");
     if (argc == 2) {        /* all of them, side by side: mostly waiting, over half a minute one after another */
-        static const char *const all[] = { "guard", "rest", "stop", "kill", "loopback", "other", "readings", "covers", "nocovers", "full", "settings", "report" };
+        static const char *const all[] = { "guard", "rest", "stop", "kill", "loopback", "other", "readings", "power", "covers", "nocovers", "full", "settings", "report" };
         int n = (int)(sizeof all / sizeof all[0]), bad = 0, one;
         for (int i = 0; i < n; i++) if (!fork()) { execl(argv[0], argv[0], argv[1], all[i], (char *)NULL); _exit(127); }
         while (wait(&one) > 0) bad += one != 0;
@@ -284,6 +284,50 @@ int main(int argc, char **argv) {
     light_rgb(9, 8, 5, 1);
     CHECK(vehicle_read("speed", b, sizeof b) && parse_speed_reply(b, &v) && v == 5, "the next helper isn't asked: \"%s\"", b);
     helper_stop(0);
+    }
+
+    /* ---------- the motors' totals and Power, under either of the two: through the helper, which starts no program ---------- */
+    if (!strcmp(part, "power")) {
+    fresh("solid\n");
+    settings_load(settings_dir);
+    int v = 0;
+    put("car.txt", "service.71 500\n");
+    CHECK(hev_get(71, &v) && v == 500 && count("started", "com.hkmc.micom.hev") == 1, "without a helper: %d, %s", v, text_of("started"));
+    CHECK(!hev_get(72, &v), "without a helper: a value the car doesn't have");
+    P.nemesis = 0;                      /* as on HMG-API: the first lamp command starts the helper */
+    light_rgb(9, 8, 7, 1);
+    put("car.txt", "hev.71 1234\nhev.31 -5\nhev.66 ?\nservice.66 40\nservice.89 7\n");
+    put("started", "");
+    CHECK(hev_get(71, &v) && v == 1234 && hev_get(31, &v) && v == -5, "through the helper: %d", v);
+    CHECK(!hev_get(89, &v) && !strcmp(text_of("started"), ""), "none through the helper: asked again, %s", text_of("started"));
+    CHECK(hev_get(66, &v) && v == 40, "what the helper can't ask isn't asked with service call: %d", v);
+    CHECK(!vehicle_read("speed", b, sizeof b), "on HMG-API the speed isn't the helper's to answer: %s", b);
+    helper_stop(0);
+    CHECK(!hev_get(71, &v), "an answer from a helper that has ended: %d", v);
+    P.nemesis = 1;
+#define DRIVE(kw) do { put("car.new", "hev.71 80\nhev.89 0\nhev.90 0\nhev.44 1\nhev.31 1000\nkw " kw "\n"); must(!rename(at("car.new"), at("car.txt")), "car.txt"); } while (0)
+#define SHOWS(from, to) ({ int r_, g_, b_, ok_ = 0; if (sscanf(text_of("lamp/state"), "%d %d %d", &r_, &g_, &b_) == 3) \
+    for (int k_ = from; k_ <= to; k_++) { int i_ = power_wheel_index(k_); if (WR[i_] == r_ && WG[i_] == g_ && WB[i_] == b_) ok_ = 1; } ok_; })
+    fresh("power\n");
+    settings_load(settings_dir);
+    DRIVE("0");
+    p = start();
+    CHECK(UNTIL(SHOWS(0, 0), 8000), "standing: %s", text_of("lamp/state"));
+    usleep(1500000);
+    put("started", "");
+    DRIVE("100"); t0 = now_ms();
+    CHECK(UNTIL(SHOWS(80, 130), 3000) && now_ms() - t0 < 900, "0 to 100 kW took %d ms to show", (int)(now_ms() - t0));
+    usleep(1500000);
+    CHECK(SHOWS(90, 110), "100 kW: %s", text_of("lamp/state"));
+    DRIVE("-40"); t0 = now_ms();
+    CHECK(UNTIL(SHOWS(-60, -12), 3000) && now_ms() - t0 < 900, "100 kW to 40 kW of regeneration took %d ms to show", (int)(now_ms() - t0));
+    CHECK(!has("started", "com.hkmc.micom.hev"), "with a helper there, programs are started all the same: %s", text_of("started"));
+    CHECK(has("state/energy.log", " new=10/10") || has("state/energy.log", " new=9/9") || has("state/energy.log", " new=9/10"),
+          "how often the totals changed isn't in the log: %.400s", text_of("state/energy.log"));
+    t0 = now_ms();
+    kill(p, SIGTERM);
+    CHECK(UNTIL(!strcmp(text_of("lamp/state"), OWNER), 1000) && now_ms() - t0 < 200, "the owner's light took %d ms", (int)(now_ms() - t0));
+    finish(p);
     }
 
     /* ---------- covers: having the app listen, and the helper for the head unit's own players ---------- */

@@ -38,7 +38,7 @@ static void helper_close(void) {
     if (h_wr >= 0) close(h_wr);
     if (h_rd >= 0) close(h_rd);
     h_wr = h_rd = -1;
-    if (P.nemesis) car_link_set(-1, -1);
+    car_link_set(-1, -1);
 }
 
 static void check_result(int st);
@@ -99,8 +99,8 @@ static int find_apk(char *out, int len) {
 }
 
 /* A class of the app's, run by app_process (Android's Java, without an app around it). *to is its stdin, *from its
-   stdout; no child started later inherits them. arg may be NULL. On NEMESIS the lamp's helper (ask and answer, else NULL)
-   also gets a second pair of pipes, as its files 3 (questions) and 4 (answers), and "ask" as its last argument. The pid;
+   stdout; no child started later inherits them. arg may be NULL. The lamp's helper (ask and answer, else NULL) also gets
+   a second pair of pipes, as its files 3 (questions) and 4 (answers), and "ask" as its last argument. The pid;
    0 if it can't run here (no app, no app_process, no new process); -1 if there was no pipe for it just now. */
 pid_t app_class_start(const char *cls, const char *arg, int *to, int *from, int *ask, int *answer) {
     char apk[300];
@@ -156,10 +156,10 @@ static int helper_start(int wait_ms) {
     if (helper_pid > 0) return 0;
     if (helper_failed || g_dry || in_child) return -1;
     int to, from, ask = -1, answer = -1;
-    pid_t p = app_class_start(HELPER_CLASS, C.light_service, &to, &from, P.nemesis ? &ask : NULL, &answer);
+    pid_t p = app_class_start(HELPER_CLASS, C.light_service, &to, &from, &ask, &answer);
     if (p <= 0) { if (!p) helper_failed = 1; return -1; }
     helper_pid = p; h_wr = to; h_rd = from;
-    if (P.nemesis) car_link_set(ask, answer);
+    car_link_set(ask, answer);
     fcntl(h_wr, F_SETFL, fcntl(h_wr, F_GETFL) | O_NONBLOCK);
     long long deadline = now_ms() + wait_ms;
     char line[128];
@@ -181,8 +181,9 @@ static int helper_start(int wait_ms) {
 void helper_keep(int wait_ms) {
     static long long next;
     static int tries;
-    if (!P.nemesis || g_dry || in_child) return;
+    if (g_dry || in_child) return;
     car_link_look();
+    if (!P.nemesis) return;
     if (helper_pid > 0) { tries = 0; return; }
     long long now = now_ms();
     if (!wait_ms || now < next) return;

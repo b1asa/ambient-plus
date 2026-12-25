@@ -89,8 +89,9 @@ void guard_tell(const char *why) {
     chmod(P.pub, 0755);
 }
 
-/* ---------- speed and Park through the helper ----------
-   "7 speed\n" is answered "7 speed 43.20\n", "7 gear.park\n" with "7 gear.park 1\n"; "-" for no value. The number tells
+/* ---------- the car's readings through the helper ----------
+   "7 speed\n" is answered "7 speed 43.20\n", "7 gear.park\n" with "7 gear.park 1\n" (both asked on NEMESIS only), and
+   "7 hev.71\n", a motor value, with "7 hev.71 1234\n"; "-" for no value, "?" when it can't be read there. The number tells
    an answer that came too late from the one waited for. Asked from more than one thread. "0 covers\n" (car_link_tell) is no
    question: it has the app's PhoneArt started, and a line numbered 0 says why it couldn't be. */
 #define COVER_LINES 50          /* of those in the log, for one run of the service */

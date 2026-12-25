@@ -128,6 +128,7 @@ public final class PhoneCoverTest {
         check("standing", CarReadings.speedText(0f).equals("0.0"));
         for (Number bad : new Number[] {null, -1f, Float.NaN, Float.POSITIVE_INFINITY, 655.35f})
             check("no speed from " + bad, CarReadings.speedText(bad).equals("-"));
+        check("a motor value", CarReadings.motorText(1234).equals("1234") && CarReadings.motorText(-16).equals("-16") && CarReadings.motorText(-1).equals("-"));
         check("Park", CarReadings.parkText(1).equals("1") && CarReadings.parkText(0).equals("0") && CarReadings.parkText(null).equals("-"));
 
         System.out.println(fails == 0 ? "PhoneCoverTest: " + checks + " checks passed" : "PhoneCoverTest: " + fails + " of " + checks + " checks FAILED");

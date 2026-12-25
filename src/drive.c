@@ -355,10 +355,10 @@ int effect_step(long long t, int *active) {
 
 /* ---------- gauges: Speed, Power, Efficiency ---------- */
 static struct {
-    int sent_idx; long long last_color, last_good, eff_at; double eff; char bright_key[40];
-} G = { -1, 0, 0, 0, 0, "" };
+    int sent_idx; long long last_color, last_good, told, eff_at; double eff; char bright_key[40];
+} G = { -1, 0, 0, 0, 0, 0, "" };
 
-void gauge_forget(void) { G.sent_idx = -1; G.last_color = G.last_good = G.eff_at = 0; power_reset(); }
+void gauge_forget(void) { G.sent_idx = -1; G.last_color = G.last_good = G.told = G.eff_at = 0; }
 
 void gauge_brightness_apply(void) {
     gauge_dim_apply();
@@ -426,6 +426,8 @@ int gauge_step(int *active) {
         G.last_color = now;
         if (C.debug) say("%s %.2f: colour #%d", C.mode, v, idx);
     }
+    if (now - G.told < 240) return 0;       /* the app's numbers: 4 a second are enough to read */
+    G.told = now;
     char b[64];
     double shown = !strcmp(C.mode, "speed") && !speed_in_kmh() ? v / KMH_PER_MPH : v;
     int n = snprintf(b, sizeof b, "%s %.2f %d\n", !strcmp(C.mode, "efficiency") ? "eff" : C.mode, shown, idx);

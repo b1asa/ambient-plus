@@ -4,6 +4,7 @@ package ambientplus.app;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.os.IBinder;
+import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 
@@ -17,15 +18,22 @@ import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 
 /**
- * On NEMESIS: the car's speed and whether it is in Park, for ambientd, from the head unit's own two services for them.
- * Only read, and only when asked: "7 speed" on file 3 is answered "7 speed 43.2" (km/h) on file 4, "8 gear.park" with
- * "8 gear.park 1" (0 out of Park); "-" when the car doesn't say. A thread of its own in the lamp's helper (LampBridge), so
- * a slow answer never holds up the light. Everything the car's software has of its own is found by name while running.
+ * What the car says, for ambientd, from the head unit's own services. Only read, and only when asked: "7 hev.71" on file 3,
+ * a motor or trip value, is answered "7 hev.71 1234" on file 4. On NEMESIS also "8 speed" with "8 speed 43.2" (km/h) and
+ * "9 gear.park" with "9 gear.park 1" (0 out of Park). "-" when the car doesn't say. A thread of its own in the lamp's
+ * helper (LampBridge), so a slow answer never holds up the light. Everything the car's software has of its own is found by
+ * name while running.
  * "0 covers" is no question: it has Android start the app's PhoneArt, and only a failure is answered, "0 " and what it was.
  */
 final class CarReadings extends Thread {
     /** a service that isn't there, or failed, is looked for again only after this */
     private static final long REST = 10000;
+
+    private static IBinder serviceOf(String name) throws Exception {
+        IBinder b = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, name);
+        if (b == null) throw new IllegalStateException("no " + name);
+        return b;
+    }
 
     /** one method, without arguments of note, of one of the car's services */
     private static final class Source {
@@ -59,8 +67,7 @@ final class CarReadings extends Thread {
         }
 
         private void find() throws Exception {
-            IBinder b = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, service);
-            if (b == null) throw new IllegalStateException("no " + service);
+            IBinder b = serviceOf(service);
             Class<?> c;
             try {
                 c = Class.forName(stub);
@@ -80,6 +87,9 @@ final class CarReadings extends Thread {
     private final Source speed = new Source("tm_hscan_service", "com.hkmc.telematics.hscan.tm_interface.ITM_HSCANService$Stub",
             "/system/framework/com.hkmc.ext.hcan.jar", "getCarSpeed", (byte) 0);
     private final Source park = new Source("com.hkmc.micom.system", "com.hkmc.micom.ISystemService$Stub", null, "getGearPStatus");
+    private IBinder ev;
+    private String evToken;
+    private long evRestUntil;
     private final ParcelFileDescriptor questions, answers;
     private final FileOutputStream out;
     /** what was last wrong with starting PhoneArt, so that it's said once */
@@ -136,7 +146,39 @@ final class CarReadings extends Thread {
     private String answer(String name) {
         if (name.equals("speed")) return speedText(speed.read());
         if (name.equals("gear.park")) return parkText(park.read());
+        if (name.startsWith("hev.")) return motor(Integer.parseInt(name.substring(4)));
         return "-";
+    }
+
+    /** getHEVStatus(flag), as `service call com.hkmc.micom.hev 3 i32 flag` asks it; "?" when it can't be asked from here */
+    private String motor(int flag) {
+        long now = SystemClock.elapsedRealtime();
+        if (now < evRestUntil) return "?";
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            if (ev == null) {
+                IBinder b = serviceOf("com.hkmc.micom.hev");
+                evToken = b.getInterfaceDescriptor();
+                ev = b;
+            }
+            data.writeInterfaceToken(evToken);
+            data.writeInt(flag);
+            if (!ev.transact(3, data, reply, 0)) throw new IllegalStateException("not answered");
+            reply.readException();
+            return motorText(reply.dataAvail() < 4 ? -1 : reply.readInt());
+        } catch (Throwable t) {
+            ev = null;
+            evRestUntil = now + REST;
+            return "?";
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    /** -1 is the car's "none" */
+    static String motorText(int v) {
+        return v == -1 ? "-" : String.valueOf(v);
     }
 
     /** km/h; "-" for what no car drives */

@@ -77,5 +77,5 @@ source=icon.png'
 try "a script that writes the system" "" "mount -o remount,rw /system"
 try "a script that restarts the head unit" "" "/system/bin/reboot"
 try "a script that isn't there" 's#scripts/post.sh#scripts/gone.sh#'
-try "a description over 256 characters" "s/Follows the beat/$(printf 'x%.0s' $(seq 260))/"
+try "a description over 256 characters" "s/^detailed-desc=\"/&$(printf 'x%.0s' $(seq 260))/"
 [ $fails = 0 ] && echo "nemesis_scripts_test: all $checks checks passed" || { echo "nemesis_scripts_test: $fails of $checks checks FAILED"; exit 1; }

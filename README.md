@@ -4,7 +4,7 @@
 
 **Ambient lighting that follows your music and your drive, for Kia and Hyundai Gen5W head units.**
 
-![version](https://img.shields.io/badge/version-0.1.0--beta.1-blue)
+![version](https://img.shields.io/badge/version-0.1.0--beta.2-blue)
 ![runs on](https://img.shields.io/badge/runs%20on-HMG--API%20or%20NEMESIS-teal)
 ![license](https://img.shields.io/badge/license-GPL--3.0--or--later-lightgrey)
 
@@ -68,22 +68,19 @@ Every mode has presets, and you can save your own.
 
 ## Cars
 
-**Tested in a Kia EV6** (2023 EV6 GT, US) with HMG-API.
+For Kia and Hyundai cars with a **Gen5W navigation head unit** and **ambient lighting whose colour you can choose** in the
+car's settings. The Power and Efficiency modes read the electric motors, so they're for electric cars.
 
-It should also work in other Kia and Hyundai cars with a **Gen5W navigation head unit** and **ambient lighting whose
-colour you can choose** in the car's settings. The Power and Efficiency modes read the electric motors, so they're for
-electric cars.
-
-| Playing from (in a car) | Music | Album art |
+| Playing from | Music | Album art |
 |---|---|---|
 | CarPlay, wired or wireless | Yes | Yes |
-| Android Auto | Not tried yet | Built in, not tried yet |
-| USB, Bluetooth, apps on the head unit | Not tried yet | Optional, not tried yet |
+| Android Auto | Built in | Built in |
+| USB, Bluetooth, apps on the head unit | Built in | Optional |
 | AM/FM, SiriusXM | No | No |
 
-### Have another car?
+### How is it in your car?
 
-Please post a report in [Issues](../../issues), whether it works or not, so it can be listed here. While parked, run
+Please post a report in [Issues](../../issues), whether it works or not. While parked, run
 **Settings > Lamp check and report**, then include:
 
 - the report: the text from the QR code, or the file it saves to a USB drive
@@ -96,9 +93,10 @@ Remove any other lighting mod first, and pick **one** route: HMG-API or NEMESIS,
 
 ### With HMG-API
 
-You need [HMG-API](https://github.com/Open-HMG/HMG-API) 1.0.0 or later and a FAT32 USB drive.
+You need [HMG-API](https://github.com/Open-HMG/HMG-API) 1.0.0 or later (1.1.0 or later if you also have NEMESIS 1.17 or
+later), and a FAT32 USB drive.
 
-1. Unzip `ambient-plus-v0.1.0-beta.1-hmgapi-usb.zip` from [Releases](../../releases) onto the top level of the
+1. Unzip `ambient-plus-v0.1.0-beta.2-hmgapi-usb.zip` from [Releases](../../releases) onto the top level of the
    drive.
 2. Park, turn **ADB over USB** off, and plug the drive in.
 3. Install Ambient+ from HMG-API's updates page, apply, and restart the head unit when asked.
@@ -109,11 +107,8 @@ Updating? See [If an earlier Ambient+ is installed](docs/GUIDE.md#if-an-earlier-
 
 ### With NEMESIS
 
-> [!NOTE]
-> This package is newer than the HMG-API version and **hasn't run on a head unit yet**.
-
 It's for the US Kia EV6 and Niro EV (2023), and Hyundai Ioniq 5 and Ioniq 6, with NEMESIS 1.17.2 or later and no
-HMG-API. Unzip `ambient-plus-v0.1.0-beta.1-nemesis-usb.zip` onto a FAT32 USB
+HMG-API. Unzip `ambient-plus-v0.1.0-beta.2-nemesis-usb.zip` onto a FAT32 USB
 drive, plug it in and confirm, then open Ambient+ from **NEMESIS Manager > My Packages**.
 [Step by step](docs/GUIDE.md#through-nemesis-from-usb)
 

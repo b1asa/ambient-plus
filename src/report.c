@@ -112,7 +112,8 @@ static void car_keys(void) {
 }
 
 /* what the car answers now: the readings behind the driving modes, and where sound is playing. A reading that isn't there
-   says what came instead. The motor values are getHEVStatus's flags, "-" for none. */
+   says what came instead. The motor values are getHEVStatus's flags, "-" for none; pace is the most their totals
+   changed in a second since the service started, of how many looks: how fast Power can be in this car. */
 static void car_readings(void) {
     static const int flags[] = { 44, 12, 1, 2, 71, 72, 89, 90, 66 };
     char b[128], ev[200] = "";
@@ -136,6 +137,9 @@ static void car_readings(void) {
     }
     add("ev=%d/%d", got, n);
     add("evs=%s", ev + 1);
+    int changes, reads;
+    power_pace(&changes, &reads);
+    add("pace=%d/%d", changes, reads);
     int links = sound_links(b, sizeof b);
     add("play=%s", b[0] ? b : "none");
     add("links=%d", links);

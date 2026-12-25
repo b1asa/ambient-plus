@@ -1,6 +1,6 @@
 # Ambient+ guide
 
-Installing and using Ambient+. Tested in a 2023 US Kia EV6 GT with HMG-API.
+Installing and using Ambient+.
 
 [Install](#install) · [First run](#first-run) · [The app](#the-app) · [Modes](#modes) · [Settings](#settings) ·
 [Album art](#music-and-album-art) · [Removing it](#turning-it-off-and-removing-it) · [Problems](#problems) ·
@@ -10,8 +10,8 @@ Installing and using Ambient+. Tested in a 2023 US Kia EV6 GT with HMG-API.
 
 - A Kia or Hyundai with a **Gen5W navigation head unit**, and ambient lighting whose colour you can choose in the car's
   settings. The NEMESIS package is only for the US Kia EV6 and Niro EV (2023), and Hyundai Ioniq 5 and Ioniq 6.
-- **HMG-API** 1.0.0 or later, or **NEMESIS** 1.17.2 or later. (NEMESIS 1.17.4 is better: it protects an update against a
-  power cut and full storage.)
+- **HMG-API** 1.0.0 or later (1.1.0 or later if you also have NEMESIS 1.17 or later), or **NEMESIS** 1.17.2 or later on its
+  own. (NEMESIS 1.17.4 or later is better: it protects an update against a power cut and full storage.)
 - A USB drive formatted FAT32.
 
 ## Install
@@ -22,7 +22,7 @@ tell later that they came back.
 
 ### Through HMG-API, from USB
 
-1. Unzip `ambient-plus-v0.1.0-beta.1-hmgapi-usb.zip` onto the top level of the drive. Leave no other Ambient+ zip in its
+1. Unzip `ambient-plus-v0.1.0-beta.2-hmgapi-usb.zip` onto the top level of the drive. Leave no other Ambient+ zip in its
    `HMGAPI/updates` folder.
 2. Turn **ADB over USB off**: while it's on, the USB port can't read the drive.
 3. Plug the drive in and install Ambient+ from HMG-API's updates page.
@@ -33,10 +33,8 @@ tell later that they came back.
 
 ### Through NEMESIS, from USB
 
-> This package is newer than the HMG-API version, and hasn't run on a head unit yet.
-
-1. Unzip `ambient-plus-v0.1.0-beta.1-nemesis-usb.zip` onto the top level of the drive.
-2. Plug the drive in and confirm the install. Leave the car on until Package Manager says it's done. No restart is needed.
+1. Unzip `ambient-plus-v0.1.0-beta.2-nemesis-usb.zip` onto the top level of the drive.
+2. Plug the drive in and confirm the install. Leave the car on until NEMESIS Manager says it's done. No restart is needed.
 3. Open **NEMESIS Manager > My Packages > Ambient+ > Launch**.
 
 The package adds an app and a service, and changes nothing in the head unit's own system. If the head unit restarts three
@@ -138,8 +136,7 @@ Effects need neither music nor the car's data. Each has a Brightness setting.
 
 ## Music and album art
 
-Ambient+ follows what plays over **CarPlay**, wired or wireless. Android Auto, USB, Bluetooth and apps on the head unit
-haven't been tried in a car yet. AM/FM and SiriusXM aren't supported. During Siri and calls your own light comes back (in
+Ambient+ is built to follow **CarPlay** (wired or wireless), Android Auto, USB, Bluetooth and apps on the head unit. AM/FM and SiriusXM aren't supported. During Siri and calls your own light comes back (in
 Christmas, the fairy lights).
 
 Only the cover picture is used: no song titles, artists or phone names.
@@ -147,7 +144,7 @@ Only the cover picture is used: no song titles, artists or phone names.
 | Cover from | With HMG-API | With NEMESIS |
 |---|---|---|
 | **CarPlay** | On by default. For wireless, turn on **Song, artist and album art** in the wireless CarPlay mod | Built in. For wireless, you need the package `projection.carplay-aa` |
-| **Android Auto** | On by default. Not tried in a car yet | Built in. Not tried in a car yet |
+| **Android Auto** | On by default | Built in |
 | **USB, Bluetooth, apps** | Off by default. Many players give no cover | Off by default. Turn it on in Ambient+'s own Settings |
 
 With HMG-API, each of these has a switch on Ambient+'s page there: **Album art from CarPlay**, **Album art from Android
@@ -178,7 +175,7 @@ Auto** and **Album art from other players**.
 3. Open an issue under **Issues** on GitHub with the report, your car's model, year and country, what was playing, and what
    the light did.
 
-If your car isn't a Kia EV6, please post one even if everything works, so it can be listed as tested.
+Please post one even if everything works.
 
 **Issues are public.** The report holds the head unit's software version, your mods or packages and their versions, the
 light test's results and your own light colour, the car's speed, Park and motor readings, which sound outputs were playing,

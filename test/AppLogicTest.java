@@ -110,8 +110,65 @@ public class AppLogicTest {
         check(!s.tap(2300) && !s.tap(2400) && !s.tap(2500) && !s.tap(2600) && s.tap(2700), "then five more");
         for (int i = 0; i < 12; i++) check(!s.tap(10000 + i * 900), "slow taps don't count: " + i);
 
+        driveLine();
+
         System.out.println(fails == 0 ? "AppLogicTest: " + checks + " checks passed" : "AppLogicTest: " + fails + " of "
                 + checks + " checks FAILED");
         if (fails > 0) System.exit(1);
+    }
+
+    /** the graph's line at a drive's second `rows`: the points, as "second reading" */
+    private static List<String> points(final double[] kw, int rows, int most, DriveLine line) {
+        long[] time = new long[kw.length];
+        for (int i = 0; i < kw.length; i++) time[i] = 1700000000L + i;
+        line.fill(time, new DriveLine.Readings() {
+            @Override public double at(int i) { return kw[i]; }
+        }, rows, most);
+        List<String> out = new java.util.ArrayList<String>();
+        for (int k = 0; k < line.n; k++) out.add(line.row[k] + " " + kw[line.row[k]]);
+        return out;
+    }
+
+    /** a drive keeps its shape while it goes on: what was drawn stays, and a peak never shrinks */
+    private static void driveLine() {
+        final double[] kw = new double[2 * 3600];
+        java.util.Random random = new java.util.Random(7);
+        for (int i = 0; i < kw.length; i++) kw[i] = i > 400 && i < 900 ? 0 : 20 * random.nextGaussian() + 15;
+        kw[130] = 95;                                  // one-second peaks, then parked from 400 s on, as in a real drive
+        kw[131] = -60;
+        kw[300] = 88;
+        for (int i = 2000; i < 2100; i++) kw[i] = Double.NaN;
+        DriveLine line = new DriveLine();
+        int most = 300, moved = 0, lost = 0, dropped = 0, many = 0, order = 0;
+        List<String> before = points(kw, 2, most, line);
+        for (int rows = 3; rows <= kw.length; rows++) {
+            List<String> now = points(kw, rows, most, line);
+            java.util.Set<String> set = new java.util.HashSet<String>(now), was = new java.util.HashSet<String>(before);
+            boolean same = DriveLine.stretch(rows - 1, most) == DriveLine.stretch(rows - 2, most);
+            // but for the last stretch, still under way, every point is one that was there, and none is gone
+            long s = DriveLine.stretch(rows - 1, most), whole = (rows - 2) / s * s;
+            for (String p : now) if (Integer.parseInt(p.split(" ")[0]) < whole && !was.contains(p)) moved++;
+            if (same) for (String p : before) if (Integer.parseInt(p.split(" ")[0]) < whole && !set.contains(p)) dropped++;
+            if (rows > 300 && !(set.contains("130 95.0") && set.contains("131 -60.0"))) lost++;
+            if (now.size() > 2 * most) many++;
+            for (int k = 1; k < line.n; k++) if (line.row[k] <= line.row[k - 1]) order++;
+            before = now;
+        }
+        check(moved == 0, "points of the drive so far that came out of nowhere: " + moved);
+        check(dropped == 0, "points gone while the stretches stayed the same: " + dropped);
+        check(lost == 0, "seconds at which a peak was missing: " + lost);
+        check(many == 0 && order == 0, "too many points " + many + ", or out of order " + order);
+        points(kw, 250, most, line);
+        check(line.n == 250 && line.fresh[0] && !line.fresh[1], "a short drive: every reading, in one line");
+        points(kw, 2400, 5000, line);
+        int starts = 0;
+        for (int k = 0; k < line.n; k++) if (line.fresh[k]) { starts++; check(line.row[k] == 0 || line.row[k] == 2100, "a new line at " + line.row[k]); }
+        check(starts == 2, "a gap of 100 s breaks the line: " + starts);
+        points(kw, 7200, most, line);
+        starts = 0;
+        for (int k = 0; k < line.n; k++) if (line.fresh[k]) starts++;
+        check(starts == 2, "and in a long drive's stretches of 32 s: " + starts);
+        check(points(new double[] {Double.NaN, Double.NaN}, 2, most, line).isEmpty() && points(kw, 0, most, line).isEmpty(), "no readings, no points");
+        check(points(kw, 1, most, line).size() == 1 && DriveLine.stretch(0, 2) == 1, "one reading");
     }
 }

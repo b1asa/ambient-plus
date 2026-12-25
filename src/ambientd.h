@@ -227,7 +227,7 @@ void players_tick(void);
 void players_stop(void);
 int players_reaped(pid_t pid);
 
-/* ---------- nemesis.c: only there (P.nemesis) ---------- */
+/* ---------- nemesis.c: only there (P.nemesis), but for car_link, the helper's answers about the car ---------- */
 extern volatile int data_room;          /* 0: /data is nearly full, so nothing of ours grows */
 int guard_start(void);                  /* 0 go on, 1 rest, -1 can't tell */
 void guard_tick(void);
@@ -257,7 +257,9 @@ int power_wheel_index(double kw);
 extern int trip_scale;
 int hev_get(int flag, int *v);
 void power_reset(void);
-int power_add(long long t, long long wh, double *kw);
+void power_add(int motor, long long t, long wh);
+int power_now(long long t, double *kw);
+void power_pace(int *changes, int *reads);
 long regen_step(long prev, long now);
 long net_step(long prev, long now);
 int read_power(double *kw);
@@ -271,6 +273,7 @@ void history_tick(void);
 void history_flush(void);
 void history_hello(int fd);
 void history_reset(void);
+int energy_tick(void);                  /* ms from one reading of the motors to the next */
 void energy_start(void);
 
 /* ---------- drive.c ---------- */

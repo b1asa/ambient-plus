@@ -1,3 +1,3 @@
 # Taken by tools/screenshots.sh from this version and app source; test/readme_check.py compares them.
 version=0.1.0-beta.1
-app=55a1de76753d3da0
+app=6bc4b6e6b1957763

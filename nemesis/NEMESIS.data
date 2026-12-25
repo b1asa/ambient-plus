@@ -10,8 +10,8 @@ favicon=icon.png
 type=application,service
 package-version=@VERSION@
 short-desc="Lights the ambient lighting from your music and driving."
-detailed-desc="Follows the beat, the song's colors or the drive. Changes nothing in the car's own software: a service and an app, removed again without a trace. Not together with Ambient+ or another lighting mod in HMG-API."
-changelog="First release"
+detailed-desc="Ambient lighting that follows your music, in the colors of the album art, or your driving. 14 modes with presets, no setup needed. Changes none of the car's own files and is easy to remove. Use only one lighting mod at a time. Beta."
+changelog="Power reacts faster, and the drive's graph keeps its values"
 os="@OS@"
 models="@MODELS@"
 depends="usb-handler@>=1.17.2,!hmgapi.ambient-plus"

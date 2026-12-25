@@ -4,8 +4,10 @@ package ambientplus.app;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.view.View;
 
 import java.io.BufferedReader;
@@ -21,7 +23,7 @@ import java.util.Locale;
  * The current drive on a gauge page: the reading over time, each stretch drawn in the colour the light had (or would
  * have had with the colours and range set now). The daemon records the drive in any mode (drive_0.csv): header lines
  * "# drive ... START", rows "epoch km/h kW trip avg" (trip and avg in mi/kWh; "-" for none). New rows arrive live.
- * A point every 2 dp is as fine as the 3 dp line can show, and the line is drawn a colour at a time.
+ * A stretch of the line (DriveLine) every 2 dp is as fine as its 3 dp can show.
  */
 final class DriveGraph extends View {
     static final File FILE = new File(Store.PUBLIC, "drive_0.csv");
@@ -34,8 +36,13 @@ final class DriveGraph extends View {
     private final RectF box = new RectF();
     private int low, high;
     private int[] colours;
-    private int[] shades;                            // the light's colours over the range, so a point only looks its up
-    private final float[] run = new float[256];      // the line's stretch in one colour: x1 y1 x2 y2 each
+    private Shader light;                            // the light's colours over the range, from one height to the other
+    private float lightFrom, lightTo;
+    private final DriveLine line = new DriveLine();
+    private final DriveLine.Readings readings = new DriveLine.Readings() {
+        @Override public double at(int i) { return value(i); }
+    };
+    private float[] pieces = new float[0];           // of the line: x1 y1 x2 y2 each
     private long start;
     private long[] time = new long[256];
     private double[][] cols = new double[4][256];     // km/h, kW, trip, average
@@ -57,13 +64,13 @@ final class DriveGraph extends View {
     void setRange(int low, int high) {
         this.low = low;
         this.high = high;
-        shades = null;
+        light = null;
         invalidate();
     }
 
     void setColours(int[] c) {
         colours = c;
-        shades = null;
+        light = null;
         invalidate();
     }
 
@@ -130,11 +137,8 @@ final class DriveGraph extends View {
         return km ? v * MI : v;
     }
 
-    private int colourOf(double v) {
-        double gl = low / (double) dial.divisor, gh = high / (double) dial.divisor;
-        double x = gh == gl ? 0 : (v - gl) / (gh - gl);
-        if (shades == null) shades = dial.shades(128, low, high, colours);
-        return shades[(int) Math.round(Math.max(0, Math.min(1, x)) * 127)];
+    private static float height(double v, double lo, double hi, float top, float bottom) {
+        return (float) (bottom - (v - lo) / (hi - lo) * (bottom - top));
     }
 
     private static String mark(double v) {
@@ -162,22 +166,15 @@ final class DriveGraph extends View {
             return;
         }
         float left = 84 * d, right = w - 12 * d, top = 10 * d, bottom = h - 24 * d;
-        int columns = Math.max(2, (int) ((right - left) / (2 * d)));
-        long span = Math.max(1, length());
-        double[] sum = new double[columns];
-        int[] count = new int[columns];
-        for (int i = 0; i < n; i++) {
-            double v = value(i);
-            if (Double.isNaN(v)) continue;
-            int col = (int) ((time[i] - time[0]) * (columns - 1) / span);
-            sum[col] += v;
-            count[col]++;
-        }
+        line.fill(time, readings, n, Math.max(2, (int) ((right - left) / (2 * d))));
         double gl = low / (double) dial.divisor, gh = high / (double) dial.divisor;
         double lo = Math.min(gl, gh), hi = Math.max(gl, gh);
         if (dial == Dial.POWER) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
-        for (int k = 0; k < columns; k++)
-            if (count[k] > 0) { lo = Math.min(lo, sum[k] / count[k]); hi = Math.max(hi, sum[k] / count[k]); }
+        for (int k = 0; k < line.n; k++) {
+            double v = value(line.row[k]);
+            lo = Math.min(lo, v);
+            hi = Math.max(hi, v);
+        }
         double pad = (hi - lo == 0 ? 1 : hi - lo) * 0.06;
         lo -= pad;
         hi += pad;
@@ -186,13 +183,13 @@ final class DriveGraph extends View {
         p.setTextAlign(Paint.Align.RIGHT);
         double[] guides = dial == Dial.POWER ? new double[] {gl, gh, 0} : new double[] {gl, gh};
         for (double g : guides) {
-            float y = (float) (bottom - (g - lo) / (hi - lo) * (bottom - top));
+            float at = height(g, lo, hi, top, bottom);
             p.setColor(Look.muted);
             p.setStrokeWidth(Math.max(1, d));
             p.setPathEffect(new DashPathEffect(new float[] {4 * d, 4 * d}, 0));
-            c.drawLine(left, y, right, y, p);
+            c.drawLine(left, at, right, at, p);
             p.setPathEffect(null);
-            c.drawText(mark(g) + " " + dial.unit(km), left - 8 * d, y - (p.ascent() + p.descent()) / 2, p);
+            c.drawText(mark(g) + " " + dial.unit(km), left - 8 * d, at - (p.ascent() + p.descent()) / 2, p);
         }
         // time along the bottom
         p.setColor(Look.muted);
@@ -204,34 +201,36 @@ final class DriveGraph extends View {
         p.setTextAlign(Paint.Align.RIGHT);
         c.drawText(duration(length()), right, base, p);
         p.setTextAlign(Paint.Align.LEFT);
-        // the line, broken over gaps of more than 30 s
-        double perColumn = span / (double) (columns - 1);
-        int breakAfter = Math.max(1, (int) Math.ceil(30 / perColumn));
+        // the line: its colour at a height is the light's at that reading
+        if (pieces.length < 4 * line.n) pieces = new float[4 * line.row.length];
+        int held = 0;
+        float x = 0, y = 0, second = (right - left) / Math.max(1, length());
+        for (int k = 0; k < line.n; k++) {
+            float x0 = x, y0 = y;
+            x = left + (time[line.row[k]] - time[0]) * second;
+            y = height(value(line.row[k]), lo, hi, top, bottom);
+            if (line.fresh[k]) continue;
+            if (held > 0 && y == y0 && y == pieces[held - 3] && x0 == pieces[held - 2]) {
+                pieces[held - 2] = x;            // a level stretch in one piece: the round ends of many would show
+                continue;
+            }
+            pieces[held++] = x0;
+            pieces[held++] = y0;
+            pieces[held++] = x;
+            pieces[held++] = y;
+        }
+        float from = height(gl, lo, hi, top, bottom), to = height(gh, lo, hi, top, bottom);
+        if (light == null || from != lightFrom || to != lightTo) {
+            light = new LinearGradient(0, from, 0, from == to ? to - 1 : to, dial.shades(64, low, high, colours), null, Shader.TileMode.CLAMP);
+            lightFrom = from;
+            lightTo = to;
+        }
+        p.setColor(0xff000000);
+        p.setShader(light);
         p.setStrokeWidth(3 * d);
         p.setStrokeCap(Paint.Cap.ROUND);
-        int prev = -1, held = 0, colour = 0;
-        for (int k = 0; k < columns; k++) {
-            if (count[k] == 0) continue;
-            if (prev >= 0 && k - prev <= breakAfter) {
-                double a = sum[prev] / count[prev], b = sum[k] / count[k];
-                int now = colourOf((a + b) / 2);
-                if (held > 0 && (now != colour || held == run.length)) {
-                    p.setColor(colour);
-                    c.drawLines(run, 0, held, p);
-                    held = 0;
-                }
-                colour = now;
-                run[held++] = left + prev * (right - left) / (columns - 1);
-                run[held++] = (float) (bottom - (a - lo) / (hi - lo) * (bottom - top));
-                run[held++] = left + k * (right - left) / (columns - 1);
-                run[held++] = (float) (bottom - (b - lo) / (hi - lo) * (bottom - top));
-            }
-            prev = k;
-        }
-        if (held > 0) {
-            p.setColor(colour);
-            c.drawLines(run, 0, held, p);
-        }
+        c.drawLines(pieces, 0, held, p);
+        p.setShader(null);
         p.setStrokeCap(Paint.Cap.BUTT);
     }
 }

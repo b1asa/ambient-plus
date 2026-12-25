@@ -481,8 +481,9 @@ static int service(const char *app, const char *fallback) {
             snprintf(k, sizeof k, "%s %s", C.mode, C.eff_source);
             if (strcmp(k, gauge_key)) { gauge_forget(); snprintf(gauge_key, sizeof gauge_key, "%s", k); }
             trip_scale = setting_int(dir_now(), "trip_scale", 185, 10, 1000);
-            gauge_step(&driving);
-            nap(!strcmp(C.mode, "speed") ? 500 : !strcmp(C.mode, "power") ? 250 : 1000);
+            int ms = !strcmp(C.mode, "speed") ? 500 : !strcmp(C.mode, "power") ? energy_tick() : 1000;
+            long long turn = now_ms() + 250;
+            do { gauge_step(&driving); nap(ms); } while (now_ms() < turn && !stop_flag);
             continue;
         }
         strcpy(kind, "music");

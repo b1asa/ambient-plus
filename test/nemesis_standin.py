@@ -3,7 +3,8 @@
 """What test/test_nemesis.c gives the service in place of the head unit's programs, by the name it's started as:
 app_process (the lamp's helper and the covers' one), service, logcat and nemesis. The pretend lamp is the file lamp/state in $AP_T;
 car.txt there says how the car answers: "speed 43.2", "gear.park 1", "how late" (after 1.5 s), "how hang", "how die", and
-"how chatty" (lines for the log in between). "0 covers" is noted, and the first one answered with a failure."""
+"how chatty" (lines for the log in between). "kw 60" drives its rear motor's total (hev.72) at that power; "service.71 500" is
+what `service call` says for the front one's. "0 covers" is noted, and the first one answered with a failure."""
 import os
 import sys
 import threading
@@ -40,6 +41,13 @@ def note(text):
         f.write(text + "\n")
 
 
+def motor(kw, was=[time.time(), 1000.0]):
+    t = time.time()
+    was[1] += kw * (t - was[0]) / 3.6
+    was[0] = t
+    return int(was[1])
+
+
 def answer():
     for line in os.fdopen(3, buffering=1):
         n, name = line.split()
@@ -57,6 +65,8 @@ def answer():
             time.sleep(1.5)
         if how == "chatty":
             os.write(4, b"0 late\n" * 3)
+        if name == "hev.72" and "kw" in car:
+            car[name] = motor(float(car["kw"]))
         os.write(4, ("%s %s %s\n" % (n, name, car.get(name, "-"))).encode())
 
 
@@ -87,7 +97,11 @@ elif ME == "service":
         change(["cfg", a[2], a[4]])
     elif a[0] == "76":
         change(["req"])
-    print("Result: Parcel(00000000    '....')")
+    car = dict(l.split(None, 1) for l in open(T + "/car.txt").read().splitlines())
+    if a[0] == "3" and "service." + a[2] in car:
+        print("Result: Parcel(00000000 %08x   '....')" % int(car["service." + a[2]]))
+    else:
+        print("Result: Parcel(00000000    '....')")
 elif ME == "logcat":
     sys.stdout.write(open(LOG).read())
 elif ME == "nemesis":
