@@ -10,8 +10,8 @@ favicon=icon.png
 type=application,service
 package-version=@VERSION@
 short-desc="Ambient lighting that moves with your music and your driving."
-detailed-desc="Makes your ambient lighting part of the drive. Follows your music and its album art, or your speed, power, pedal or efficiency, or runs an effect. 15 modes, with presets you can edit and save. Calm as it comes; lively modes need one switch in Settings."
-changelog="Calm by default. Adds Pedal, speed limit, Ioniq 6 lower lights"
+detailed-desc="WARNING: your car may save each light change to memory that wears out. Not confirmed, but if true, the damage is permanent. Calm until you allow fast changes. Follows music, album art, speed, power, pedal or efficiency, or runs effects. 15 modes."
+changelog="Asks twice before fast light changes; one notice after updating"
 os="@OS@"
 models="@MODELS@"
 depends="usb-handler@>=1.17.2,!hmgapi.ambient-plus"

@@ -141,6 +141,10 @@ public class AppLogicTest {
         for (String q : quick.trim().split(" ")) check(Modes.about(q, false).equals(Modes.about(q, true)), "one description: " + q);
         check(LightsActivity.waitText(1).equals("10 s") && LightsActivity.waitText(41).equals("50 s") && LightsActivity.waitText(90).equals("90 s")
                 && LightsActivity.waitText(91).equals("2 min") && LightsActivity.waitText(600).equals("10 min"), "waits");
+        String off = LightsActivity.updateNote(false, null), waits = LightsActivity.updateNote(false, "Pulse"), on = LightsActivity.updateNote(true, null);
+        check(off.contains("It's off") && !off.contains("still on") && waits.startsWith(off) && waits.contains("Pulse, the mode you're using"), "after an update, off");
+        check(on.contains("it's still on") && !on.contains("It's off"), "after an update, on");
+        for (String s : new String[] {off, waits, on}) check(s.contains("This isn't confirmed") && s.contains("Settings > Fast light changes"), "after an update: " + s);
         int[] ends = {44, 22};
         Dial.steps = true;
         java.util.TreeSet<Integer> four = new java.util.TreeSet<Integer>();

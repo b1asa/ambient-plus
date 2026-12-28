@@ -943,7 +943,7 @@ final class Pages {
         a.header("Settings", "How Ambient+ works in this car, whatever the mode");
         r.setting("Fast light changes");
         r.toggleRow("Fast light changes", "For the beat and the lively modes: up to 2 changes a second. Off, at most 120 an hour. Your car "
-                + "may save each one to memory that wears out. This isn't confirmed, and it's being tested.", a.fast(), new CompoundButton.OnCheckedChangeListener() {
+                + "may save each one to memory that wears out. This isn't confirmed.", a.fast(), new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) {
                         if (on) a.redraw();        // the switch shows what is set: it stays off until the question is answered
                         a.turnFast(on);

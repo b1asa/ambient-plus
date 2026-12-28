@@ -151,7 +151,7 @@ feed 'lamp f7a531 8' 'speed 42 30'
 shot settings-appearance
 tap_text Teal                                            # back to the car's own, for the day shot
 tap_text Effects; tap_text Rainbow
-tap_text 'Turn on'; tap_text 'Turn on'                  # fast light changes: the row's button, then the question's
+tap_text 'Turn on'; tap_text Continue; tap_text 'I accept the risk'    # fast light changes: the row's button, then its two questions
 feed 'lamp 1a8cf0 10'
 shot effects-rainbow
 tap_text Breathe

@@ -23,7 +23,7 @@ tell later that they came back.
 
 ### Through HMG-API, from USB
 
-1. Unzip `ambient-plus-v0.1.1-hmgapi-usb.zip` onto the top level of the drive. Leave no other Ambient+ zip in its
+1. Unzip `ambient-plus-v0.1.2-hmgapi-usb.zip` onto the top level of the drive. Leave no other Ambient+ zip in its
    `HMGAPI/updates` folder.
 2. Turn **ADB over USB off**: while it's on, the USB port can't read the drive.
 3. Plug the drive in and install Ambient+ from HMG-API's updates page.
@@ -34,7 +34,7 @@ tell later that they came back.
 
 ### Through NEMESIS, from USB
 
-1. Unzip `ambient-plus-v0.1.1-nemesis-usb.zip` onto the top level of the drive.
+1. Unzip `ambient-plus-v0.1.2-nemesis-usb.zip` onto the top level of the drive.
 2. Plug the drive in and confirm the install. Leave the car on until NEMESIS Manager says it's done. No restart is needed.
 3. Open **NEMESIS Manager > My Packages > Ambient+ > Launch**.
 
@@ -43,7 +43,8 @@ times in a row within 90 seconds of Ambient+ starting, Ambient+ stops itself and
 
 ### If an earlier Ambient+ is installed
 
-Install the new version over it, the same way. Your settings and presets stay.
+Install the new version over it, the same way. Your settings and presets stay. The first time you open the app, a message
+may tell you once about [Fast light changes](#fast-light-changes) and whether they're on.
 
 If it won't install as an update (when going back to an older release, for example), or you're changing between HMG-API and
 NEMESIS, remove the old one first. Its settings and presets go with it, so take a photo of the pages you changed.
@@ -74,8 +75,8 @@ lighting, never the switch or anything under Settings.
 
 ## Fast light changes
 
-Your car may save every light change to memory that wears out over time. This isn't confirmed, and it's being tested. If it's
-true, the damage would be permanent. So Ambient+ starts calm, and lively lighting is your choice.
+Your car may save every light change to memory that wears out over time. This isn't confirmed. If it's true,
+the damage would be permanent. So Ambient+ starts calm, and lively lighting is your choice.
 
 | | Off (as installed) | On |
 |---|---|---|
@@ -85,8 +86,8 @@ true, the damage would be permanent. So Ambient+ starts calm, and lively lightin
 | **Solid, Efficiency** | The same | The same |
 | **Every other mode** | Can be set up, but your own light stays on | Runs |
 
-To turn it on, press **Turn on** on a mode's page, or use the switch in **Settings**, while in Park. You can turn it off at any
-time.
+To turn it on, press **Turn on** on a mode's page, or use the switch in **Settings**, while in Park. Ambient+ then shows you the
+risks and asks you to confirm twice. You can turn it off at any time.
 
 At the hourly limit the light keeps its colour, and the Now panel says when the next change can come. Turning Ambient+ off
 always gives your own light back at once.

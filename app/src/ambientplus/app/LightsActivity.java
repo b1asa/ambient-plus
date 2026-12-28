@@ -83,11 +83,12 @@ public final class LightsActivity extends Activity {
         super.onCreate(saved);
         store = new Store(this);
         CrashNote.watch(store.files, versionName());
+        boolean usedBefore = new File(store.files, "active").isFile();      // every version writes it when first opened
         Wheel.choose(store.settings);
         store.load();
         pages = new Pages(this);
         build();
-        afterUpdate();
+        afterUpdate(usedBefore);
     }
 
     @Override protected void onResume() {
@@ -517,22 +518,42 @@ public final class LightsActivity extends Activity {
     boolean fast() { return "1".equals(store.car("fast_changes", "0")); }
 
     private static final String WEAR = "Lively modes change the light thousands of times an hour. Your car may save each change to "
-            + "memory that wears out over time. This isn't confirmed, and it's being tested. If it's true, the damage would be permanent.";
+            + "memory that wears out over time. This isn't confirmed. If it's true, the damage would be permanent.";
+    private static final String RISKS = "\u2022 Your car may save every light change to memory that wears out over time. This isn't "
+            + "confirmed.\n"
+            + "\u2022 If it's true, the damage would be permanent. Turning this off later wouldn't undo it, and a part of your car could "
+            + "need replacing.\n"
+            + "\u2022 With this on, there can be up to 7,200 light changes an hour. With it off, there are at most 120.\n"
+            + "\u2022 You use this at your own risk.";
     private static final String PARK_FIRST = "Fast light changes can only be turned on in Park.";
 
-    /** off comes at once; on only after the question, and in Park */
+    /** off comes at once; on only after two questions, the second with the risks one by one, and in Park */
     void turnFast(boolean on) {
         if (!on) { setFast(false); return; }
-        if (outOfPark()) { Toast.makeText(this, PARK_FIRST, Toast.LENGTH_LONG).show(); return; }
+        if (parkFirst()) return;
         new Ask(this, "Turn on fast light changes?", WEAR)
                 .answer("Keep it calm", true, null)
-                .answer("Turn on", false, new Runnable() {
-                    @Override public void run() {
-                        if (outOfPark()) Toast.makeText(LightsActivity.this, PARK_FIRST, Toast.LENGTH_LONG).show();
-                        else setFast(true);
-                    }
+                .answer("Continue", false, new Runnable() {
+                    @Override public void run() { if (!parkFirst()) askRisks(); }
                 })
                 .show();
+    }
+
+    /** the answers are the other way round from the first question's, so a quick second tap in the same place keeps it calm */
+    private void askRisks() {
+        new Ask(this, "Are you sure? These are the risks", RISKS)
+                .answer("I accept the risk", false, new Runnable() {
+                    @Override public void run() { if (!parkFirst()) setFast(true); }
+                })
+                .answer("Keep it calm", true, null)
+                .show();
+    }
+
+    /** out of Park: says that it has to wait */
+    private boolean parkFirst() {
+        if (!outOfPark()) return false;
+        Toast.makeText(this, PARK_FIRST, Toast.LENGTH_LONG).show();
+        return true;
     }
 
     /** what the service said about changes and Park is still true: it says it each second, and not at all when it isn't running */
@@ -548,14 +569,39 @@ public final class LightsActivity extends Activity {
         if (resumed) handler.post(nowTick);
     }
 
-    /** once, the first time a version with this question is opened: the mode in use may be one that waits for it now */
-    private void afterUpdate() {
-        final String key = Modes.key(store.cfg);
-        if (getSharedPreferences("ui", MODE_PRIVATE).getBoolean("fast_asked", false)) return;
-        getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("fast_asked", true).commit();
-        if (!fast() && Modes.quick(key) && master.isChecked()) handler.post(new Runnable() {
-            @Override public void run() { if (!isFinishing()) turnFast(true); }
+    /**
+     * The message about fast light changes, for an owner who had an earlier version: once, when the app is first opened after
+     * the update, and never again. That is written down before it's shown, and when it can't be, the message waits: a restart
+     * or the next update never brings it back. A first install only writes it down.
+     */
+    private void afterUpdate(boolean usedBefore) {
+        if (getSharedPreferences("ui", MODE_PRIVATE).getBoolean("fast_told", false)) return;
+        if (!getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("fast_told", true).commit() || !usedBefore) return;
+        handler.post(new Runnable() {
+            @Override public void run() {
+                if (isFinishing()) return;
+                String key = Modes.key(store.cfg);
+                new Ask(LightsActivity.this, "Please read: fast light changes are " + (fast() ? "on" : "off"),
+                        updateNote(fast(), Modes.quick(key) ? Modes.name(key) : null))
+                        .answer("Got it", true, null)
+                        .answer("Open Settings", false, new Runnable() {
+                            @Override public void run() { goPlace(Modes.SETTINGS); }
+                        })
+                        .staysOpen()
+                        .show();
+            }
         });
+    }
+
+    /** what that message says. waits: the mode in use when it's one that needs fast light changes, else null */
+    static String updateNote(boolean on, String waits) {
+        String s = "Your car may save every light change to memory that wears out over time. This isn't confirmed. If it's true, the "
+                + "damage would be permanent.\n\n";
+        if (on) return s + "You turned on Fast light changes in an earlier version, and it's still on: up to 2 light changes a second. "
+                + "You can turn it off at any time in Settings > Fast light changes.";
+        s += "So pulsing with the beat and the lively modes need a switch: Settings > Fast light changes. It's off, and the light "
+                + "changes at most 120 times an hour.";
+        return waits == null ? s : s + "\n\n" + waits + ", the mode you're using, needs it too. Your own light stays on until you turn it on.";
     }
 
     // ---- Christmas (Season)

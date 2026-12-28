@@ -4,7 +4,7 @@
 
 **Ambient lighting that follows your music and your drive, for Kia and Hyundai Gen5W head units.**
 
-![version](https://img.shields.io/badge/version-0.1.1-blue)
+![version](https://img.shields.io/badge/version-0.1.2-blue)
 ![runs on](https://img.shields.io/badge/runs%20on-HMG--API%20or%20NEMESIS-teal)
 ![license](https://img.shields.io/badge/license-GPL--3.0--or--later-lightgrey)
 
@@ -49,8 +49,8 @@ With [Fast light changes](#fast-light-changes) on, it also pulses with the beat,
 
 ### Fast light changes
 
-Your car may save every light change to memory that wears out over time. This isn't confirmed, and it's being tested. If it's
-true, the damage would be permanent. So Ambient+ changes the light at most 120 times an hour, and lively lighting is your
+Your car may save every light change to memory that wears out over time. This isn't confirmed. If it's true,
+the damage would be permanent. So Ambient+ changes the light at most 120 times an hour, and lively lighting is your
 choice: **Settings > Fast light changes**, while parked. With it on, there are up to 2 changes a second, Auto pulses with the
 beat, and the ⚡ modes run.
 
@@ -105,7 +105,7 @@ Remove any other lighting mod first, and pick **one** route: HMG-API or NEMESIS,
 You need [HMG-API](https://github.com/Open-HMG/HMG-API) 1.0.0 or later (1.1.0 or later if you also have NEMESIS 1.17 or
 later), and a FAT32 USB drive.
 
-1. Unzip `ambient-plus-v0.1.1-hmgapi-usb.zip` from [Releases](../../releases) onto the top level of the
+1. Unzip `ambient-plus-v0.1.2-hmgapi-usb.zip` from [Releases](../../releases) onto the top level of the
    drive.
 2. Park, turn **ADB over USB** off, and plug the drive in.
 3. Install Ambient+ from HMG-API's updates page, apply, and restart the head unit when asked.
@@ -117,7 +117,7 @@ Updating? See [If an earlier Ambient+ is installed](docs/GUIDE.md#if-an-earlier-
 ### With NEMESIS
 
 It's for the Kia EV6 and Niro EV (2023), and Hyundai Ioniq 5 and Ioniq 6, from the US or Canada, and the Ioniq 6 from
-Singapore, with NEMESIS 1.17.2 or later and no HMG-API. Unzip `ambient-plus-v0.1.1-nemesis-usb.zip` onto a FAT32 USB
+Singapore, with NEMESIS 1.17.2 or later and no HMG-API. Unzip `ambient-plus-v0.1.2-nemesis-usb.zip` onto a FAT32 USB
 drive, plug it in and confirm, then open Ambient+ from **NEMESIS Manager > My Packages**.
 [Step by step](docs/GUIDE.md#through-nemesis-from-usb)
 

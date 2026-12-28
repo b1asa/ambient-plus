@@ -62,6 +62,12 @@ final class Ask {
         return this;
     }
 
+    /** a tap beside it doesn't close it: for what is shown only once */
+    Ask staysOpen() {
+        d.setCanceledOnTouchOutside(false);
+        return this;
+    }
+
     void show() {
         box.addView(answers, Rows.wide(20));
         d.setContentView(box);
