@@ -70,6 +70,8 @@ public final class LightsActivity extends Activity {
     // live state
     private MeterLink link;
     private long lastMusic = -10000;
+    private int changeWait, park = -1;       // seconds until a change that is waiting can go out; Park: 1, 0, -1 for not known
+    private long changesAt = -10000;         // when the service last said so: it does each second
     private final GaugeReadings readings = new GaugeReadings();   // each gauge's last reading, as shown
     boolean timingTestOn;
     private boolean resumed, following;
@@ -85,6 +87,7 @@ public final class LightsActivity extends Activity {
         store.load();
         pages = new Pages(this);
         build();
+        afterUpdate();
     }
 
     @Override protected void onResume() {
@@ -509,6 +512,52 @@ public final class LightsActivity extends Activity {
                 .show();
     }
 
+    // ---- fast light changes
+
+    boolean fast() { return "1".equals(store.car("fast_changes", "0")); }
+
+    private static final String WEAR = "Lively modes change the light thousands of times an hour. Your car may save each change to "
+            + "memory that wears out over time. This isn't confirmed, and it's being tested. If it's true, the damage would be permanent.";
+    private static final String PARK_FIRST = "Fast light changes can only be turned on in Park.";
+
+    /** off comes at once; on only after the question, and in Park */
+    void turnFast(boolean on) {
+        if (!on) { setFast(false); return; }
+        if (outOfPark()) { Toast.makeText(this, PARK_FIRST, Toast.LENGTH_LONG).show(); return; }
+        new Ask(this, "Turn on fast light changes?", WEAR)
+                .answer("Keep it calm", true, null)
+                .answer("Turn on", false, new Runnable() {
+                    @Override public void run() {
+                        if (outOfPark()) Toast.makeText(LightsActivity.this, PARK_FIRST, Toast.LENGTH_LONG).show();
+                        else setFast(true);
+                    }
+                })
+                .show();
+    }
+
+    /** what the service said about changes and Park is still true: it says it each second, and not at all when it isn't running */
+    private boolean told() { return SystemClock.uptimeMillis() - changesAt < 4000; }
+
+    private boolean outOfPark() { return park == 0 && told(); }
+
+    private void setFast(boolean on) {
+        if (!on) stopTimingTest();
+        store.setCar("fast_changes", on ? "1" : "0");
+        redraw();
+        handler.removeCallbacks(nowTick);
+        if (resumed) handler.post(nowTick);
+    }
+
+    /** once, the first time a version with this question is opened: the mode in use may be one that waits for it now */
+    private void afterUpdate() {
+        final String key = Modes.key(store.cfg);
+        if (getSharedPreferences("ui", MODE_PRIVATE).getBoolean("fast_asked", false)) return;
+        getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("fast_asked", true).commit();
+        if (!fast() && Modes.quick(key) && master.isChecked()) handler.post(new Runnable() {
+            @Override public void run() { if (!isFinishing()) turnFast(true); }
+        });
+    }
+
     // ---- Christmas (Season)
 
     private boolean christmasOn() {
@@ -599,7 +648,12 @@ public final class LightsActivity extends Activity {
             followLight();
             return;
         }
-        if (s.startsWith("speed ") || s.startsWith("power ") || s.startsWith("eff ")) { gaugeLine(s); return; }
+        if (s.startsWith("changes ")) {
+            String[] p = s.split(" ");
+            if (p.length > 2) { changeWait = Store.num(p[1], 0); park = Store.num(p[2], -1); changesAt = SystemClock.uptimeMillis(); }
+            return;
+        }
+        if (s.startsWith("speed ") || s.startsWith("power ") || s.startsWith("pedal ") || s.startsWith("eff ")) { gaugeLine(s); return; }
         lastMusic = SystemClock.uptimeMillis();
         if (meter != null) meter.feed(s);
     }
@@ -630,7 +684,7 @@ public final class LightsActivity extends Activity {
         String now = readings.take(s, km);
         if (nowLine == null || nowDial != d) return;
         if (GaugeReadings.waiting(s)) nowLine.setText(tripWait(km));
-        else if (now != null) nowLine.setText("Now: " + now);
+        else if (now != null) nowLine.setText("Now: " + now + GaugeReadings.limit(s));
     }
 
     /** the Now panel's line and the banner, every 2 s */
@@ -644,6 +698,8 @@ public final class LightsActivity extends Activity {
             if (off) s = "Off: the car's own ambient light";
             else if (blocked()) s = "Left to the other lighting mod";
             else if (resting() != null) s = "Paused for safety";
+            else if (Modes.quick(key) && !fast()) s = "Waiting for fast light changes";
+            else if (changeWait > 0 && told()) s = "Keeping this color, next change in " + waitText(changeWait);
             else if (d != null) {
                 String v = readings.of(d);
                 s = Modes.name(key) + ": " + (v != null ? v : "waiting for the car");
@@ -656,6 +712,11 @@ public final class LightsActivity extends Activity {
             handler.postDelayed(this, 2000);
         }
     };
+
+    /** "20 s", in tens, or "3 min" */
+    static String waitText(int seconds) {
+        return seconds <= 90 ? (seconds + 9) / 10 * 10 + " s" : (seconds + 59) / 60 + " min";
+    }
 
     // ---- album art
 

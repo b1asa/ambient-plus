@@ -47,6 +47,7 @@ def preset_dir(name, tmp):
 
 
 def run(host, raw, pdir):
+    os.environ.setdefault("AP_FAST", "25")   # what is heard, and when the light answers, is tested without the pacing of fast light changes: rate_test.py has that
     out = subprocess.run([host, "--analyze", raw, pdir], capture_output=True, text=True, check=True).stdout
     cmds = []          # (t_ms, kind, value)
     for line in out.splitlines():

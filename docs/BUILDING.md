@@ -41,6 +41,7 @@ The service and the app are each built twice, for HMG-API and for NEMESIS.
 | `test/safety_check.sh` | The service under strain: memory, damaged covers, nonsense settings, a failing lamp helper (about 3½ minutes) |
 | `test/nemesis_emulator_test.sh` | Installing, updating and removing the NEMESIS package, in the Android emulator |
 | `test/player_emulator_test.sh` | Album art from other players, in the Android emulator |
+| `test/lower_emulator_test.sh` | The lower door light of cars that have one, with a pretend car service, in the Android emulator |
 | `tools/linux-test.sh` | The album-art decoder on Linux (Docker or colima) |
 
 The emulator runs Android 6 and the car Android 4.4.2, so it doesn't replace a try in the car.

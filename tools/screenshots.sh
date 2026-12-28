@@ -73,6 +73,7 @@ python3 - "$WORK/drive_0.csv" <<'EOF'
 import math, sys, time
 start = int(time.time()) - 23 * 60                      # a 23-minute drive: town, a stop, the highway, then town
 rows = [f"# drive sample 1000 {start}"]
+was = 0
 for s in range(0, 23 * 60, 5):
     m = s / 60
     if m < 2: mph = 30 * min(1, m / 0.6)
@@ -82,7 +83,9 @@ for s in range(0, 23 * 60, 5):
     elif m < 17: mph = 65 + 6 * math.sin(m * 1.3) + 3 * math.sin(m * 3.1)
     elif m < 19: mph = 70 - 28 * min(1, (m - 17) / 1.5)
     else: mph = 42 + 4 * math.sin(m * 2.0)
-    rows.append(f"{start + s} {mph * 1.609:.1f} {2 + 0.006 * mph * mph:.1f} 3.6 3.4")
+    foot = max(0, 5 + mph * 0.3 + 6 * math.sin(m * 9) if mph > was - 0.5 else 0) if mph else 0     # percent; off when slowing
+    was = mph
+    rows.append(f"{start + s} {mph * 1.609:.1f} {2 + 0.006 * mph * mph:.1f} 3.6 3.4 {foot:.0f}")
 open(sys.argv[1], "w").write("\n".join(rows) + "\n")
 EOF
 A shell "mkdir -p $PUB && chmod 755 /data/hmgapi /data/hmgapi/public $PUB"
@@ -136,15 +139,7 @@ if ! tap_text Christmas; then                            # packed away from 7 Ja
 fi
 feed 'lamp 51e176 9' "$MUSIC_LINE"
 shot music-christmas                                     # its snow is falling, as it does all the while
-tap_text Effects; tap_text Rainbow
-feed 'lamp 1a8cf0 10'
-shot effects-rainbow
-tap_text Breathe
-tap_text 'Each breath takes the other color, swapped while the light is at its dimmest.'   # Two colors: on
-feed 'lamp 12a0f5 6'
-shot effects-breathe
 tap_text Driving; tap_text Speed
-tap_text Discard || true                                 # the Two colors change above isn't kept
 feed 'lamp f7a531 8' 'speed 42 30'
 scroll_end
 shot driving-speed
@@ -155,8 +150,17 @@ tap_text 'Match light'                                   # the highlight takes t
 feed 'lamp f7a531 8' 'speed 42 30'
 shot settings-appearance
 tap_text Teal                                            # back to the car's own, for the day shot
+tap_text Effects; tap_text Rainbow
+tap_text 'Turn on'; tap_text 'Turn on'                  # fast light changes: the row's button, then the question's
+feed 'lamp 1a8cf0 10'
+shot effects-rainbow
+tap_text Breathe
+tap_text 'Each breath takes the other color, swapped while the light is at its dimmest.'   # Two colors: on
+feed 'lamp 12a0f5 6'
+shot effects-breathe
 night 1
 tap_text Music; tap_text Auto
+tap_text Discard || true                                 # the Two colors change above isn't kept
 feed 'lamp e7483b 9' "$MUSIC_LINE"
 shot music-auto-day
 

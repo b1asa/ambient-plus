@@ -8,11 +8,11 @@ binary, song, cover, out = sys.argv[1:5]
 keys = ("art_colors art_dir art_max_colors art_vivid auto_drive_calm auto_intensity auto_lead_ms band_smoothing_ms bands "
         "beat_avg_ms beat_high_hz beat_low_hz beat_step brightness_curve brightness_fixed brightness_max brightness_min "
         "debug eff_color_high eff_color_low eff_high eff_low eff_source eff_unit effect_color1 effect_color2 "
-        "effect_speed enabled flash_ms flash_on_beat gauge_brightness gauge_dim idle_seconds lamp_test "
-        "loudness_range_db max_changes_per_s min_beat_ms min_interval_ms mode override_drive_mode palette power_color_high "
+        "effect_speed enabled fast_changes fast_rate flash_ms flash_on_beat gauge_brightness gauge_dim idle_seconds lamp_test "
+        "loudness_range_db max_changes_per_s min_beat_ms min_interval_ms mode override_drive_mode palette pedal_color_high pedal_color_low pedal_high pedal_low power_color_high "
         "power_color_low power_color_zero power_high power_low preset pulse_color pulse_decay pulse_set_car sensitivity "
-        "silence_db skip_white speed_color_high speed_color_low speed_high speed_low speed_unit switch_margin").split()
-modes = "alternate auto beat breathe christmas efficiency nightdrive power pulse rainbow solid spectrum speed".split()
+        "silence_db skip_white speed_color_high speed_color_low speed_high speed_limit speed_low speed_unit switch_margin").split()
+modes = "alternate auto beat breathe christmas efficiency nightdrive pedal power pulse rainbow solid spectrum speed".split()
 words = "on off kia hyundai auto km mi mph subtle balanced lively driving steady small medium large slow fast own repo".split()
 rnd = random.Random(1222)
 def junk():

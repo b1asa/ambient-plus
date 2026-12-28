@@ -74,6 +74,7 @@ final class Pages {
 
     void fill(LinearLayout column) {
         r.start(column);
+        Dial.steps = !a.fast();
         int sec = current(cfg());
         if (sec == Modes.SETTINGS) { a.hideModes(); settings(); return; }
         if (sec == Modes.ABOUT) { a.hideModes(); about(); return; }
@@ -89,8 +90,10 @@ final class Pages {
             a.awayLine.setGravity(Gravity.CENTER);
             return;
         }
-        a.header(null, Modes.about(key));
+        a.header(null, Modes.about(key, a.fast()));
         Dial dial = Dial.of(key);
+        if (Modes.quick(key) && !a.fast())
+            fastRow(Modes.name(key) + " needs these. You can set it up now; your own light stays on until then.");
         if (key.equals("auto")) auto();
         else if (key.equals(Season.MODE)) christmas();
         else if (key.equals("nightdrive")) nightDrive();
@@ -112,7 +115,7 @@ final class Pages {
         row.setBaselineAligned(false);
         for (int i = 0; i < modes.length; i++) {
             final String key = modes[i][0];
-            TextView t = Look.words(a, modes[i][2], 16, Look.text);
+            TextView t = Look.words(a, Modes.about(key, a.fast()), 16, Look.text);
             t.setGravity(Gravity.CENTER_HORIZONTAL);
             t.setPadding(Look.dp(10), Look.dp(8), Look.dp(10), Look.dp(14));
             t.setLineSpacing(0, 1.1f);
@@ -125,16 +128,42 @@ final class Pages {
         r.add(row, 4);
     }
 
-    private void auto() {
-        r.setting("Colors");
-        artCard(true);
+    /** fast light changes, where a mode does more with them: what that is, and the way to turn them on */
+    private void fastRow(String what) {
+        r.setting("Fast light changes");
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(Look.words(a, what, 15, Look.muted), Rows.share(0, 0));
+        TextView b = Look.button(a, "Turn on", false);
+        b.setContentDescription("Turn on fast light changes");
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { a.turnFast(true); }
+        });
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(Look.dp(120), Look.dp(Rows.LINE_DP));
+        bp.leftMargin = Look.dp(24);
+        row.addView(b, bp);
+        r.add(row, 0);
+    }
+
+    /** Auto, Christmas and Night Drive: how the light follows the music */
+    private void withMusic(String more) {
+        if (!a.fast()) {
+            brightnessOnly();
+            fastRow(more);
+            return;
+        }
         musicResponse();
-        musicBrightness();
+        swing();
         drivingNote();
     }
 
+    private void auto() {
+        r.setting("Colors");
+        artCard(true);
+        withMusic("Off: the brightness stays steady. On, the light pulses with the beat and changes color with the bars.");
+    }
+
     private void christmas() {
-        boolean calm = !"0".equals(a.store.car("auto_drive_calm", "1"));
         r.setting("Colors");
         Garland g = new Garland(a);
         g.setLamp(a.lampRgb(), a.lampLevel());
@@ -142,11 +171,10 @@ final class Pages {
         gp.topMargin = Look.dp(4);
         r.column.addView(g, gp);
         a.garland = g;
-        r.explain("With music, red and green take turns, trimmed with gold and snow white. Without it, fairy lights glow "
-                + "through all four" + (calm ? ", and twinkle while you're parked." : ", twinkling."));
-        musicResponse();
-        musicBrightness();
-        drivingNote();
+        r.explain(a.fast() ? "With music, red and green take turns, trimmed with gold and snow white. Without it, fairy lights glow "
+                + "through all four." : "With music, the color changes with the parts of each song. Without it, each of the four stays for "
+                + "two minutes.");
+        withMusic("Off: steady brightness. On, the light dances to the beat, with fairy lights without music.");
     }
 
     private void music(String key) {
@@ -392,19 +420,22 @@ final class Pages {
 
     private void musicBrightness() {
         String m = mode();
-        if (m.equals("auto") || m.equals("nightdrive") || m.equals(Season.MODE)) { swing(); return; }
         if (m.equals("spectrum") || m.equals("beat")) {
             brightnessChoice();
             if (oneLevel(cfg())) { gaugeBrightness(); return; }
+            if (m.equals("beat") && flashOn(cfg())) { brightnessOnly(); return; }
         }
         levels("Variation", "How far the light dims with the music, between beats and in quiet parts. At 0% it stays steady.");
     }
 
-    /** what moves the brightness: one choice, kept in two settings */
+    /** what moves the brightness: one choice, kept in two settings. Color Steps spends its changes on the colors, so a flash
+        on the beat (an older setting) stays at one level there */
     private void brightnessChoice() {
         r.setting("Brightness follows");
-        final String now = oneLevel(cfg()) ? "none" : flashOn(cfg()) ? "beat" : "loudness";
-        r.choice(new String[][] {{"loudness", "The loudness"}, {"beat", "Every beat"}, {"none", "Nothing: one level"}}, now,
+        boolean steps = mode().equals("beat");
+        final String now = oneLevel(cfg()) || (steps && flashOn(cfg())) ? "none" : flashOn(cfg()) ? "beat" : "loudness";
+        String[] loud = {"loudness", "The loudness"}, none = {"none", "Nothing: one level"};
+        r.choice(steps ? new String[][] {loud, none} : new String[][] {loud, {"beat", "The beat"}, none}, now,
                 new Rows.Choice() {
                     @Override public void chose(String v) {
                         String fixed = v.equals("none") ? "1" : "0";
@@ -478,6 +509,14 @@ final class Pages {
         r.explain(note);
     }
 
+    /** the brightness alone, the lower level kept where the owner has it */
+    private void brightnessOnly() {
+        final int step = Swing.of(brightest(), lowest(brightest()));
+        brightnessRow(brightest(), new Level() {
+            @Override public void set(int level) { saveLevels(level, Swing.low(level, step)); }
+        });
+    }
+
     /** Auto and Night Drive: the brightest level, and how far the music moves the light below it (Swing) */
     private void swing() {
         final int[] v = {brightest(), Swing.of(brightest(), lowest(brightest()))};
@@ -521,9 +560,9 @@ final class Pages {
     private void musicResponse() {
         r.setting("Music response");
         String[][] opts = {
-            {"0", "Subtle", "Gentle pulses on the beat, and a new color every two bars (8 beats) or so."},
-            {"1", "Balanced", "A pulse on every beat, a new color every bar (4 beats), and another for each new part of the song."},
-            {"2", "Expressive", "Strong pulses, a new color every other beat, and on every beat in the loudest parts."}};
+            {"0", "Subtle", "Gentle pulses on the bar's strong beats, and a new color every two bars (8 beats) or so."},
+            {"1", "Balanced", "Pulses on the bar's strong beats, a new color every bar (4 beats), and another for each new part of the song."},
+            {"2", "Expressive", "A new color every other beat or so, and strong pulses where there is room for them."}};
         r.choice(opts, a.store.car("auto_intensity", "1"), new Rows.Choice() {
             @Override public void chose(String v) { a.store.setCar("auto_intensity", v); }
         });
@@ -547,9 +586,7 @@ final class Pages {
         carUnits(Dial.SPEED);
         gaugeColours(Dial.SPEED);
         range(Dial.SPEED);
-        musicResponse();
-        musicBrightness();
-        drivingNote();
+        withMusic("Off: the color comes in four steps and the brightness stays steady. On, every color shows, and the music moves the brightness.");
     }
 
     private void drivePulse() {
@@ -579,6 +616,7 @@ final class Pages {
         gaugeColours(d);
         range(d);
         gaugeBrightness();
+        if (d == Dial.SPEED && !a.fast()) fastRow("Off: the color comes in four steps. On, it takes every color in between.");
     }
 
     // the range's slider and the drive's graph on screen: a new colour goes to both
@@ -610,7 +648,28 @@ final class Pages {
     private static final int SHADES = 48;
 
     private String rangeText(Dial d, int lo, int hi, boolean km) {
-        return d.show(lo) + " to " + d.show(hi) + " " + d.unit(km);
+        return d.show(lo) + " to " + d.with(d.show(hi), km);
+    }
+
+    /** where the high colour comes: at the end of the range below, or at the limit on the car's own sign, or a little over it */
+    private void speedLimit(final boolean km) {
+        String unit = Dial.SPEED.unit(km), comes = "The high speed color comes ", none = " While it shows none, your speed range counts.";
+        String[][] opts = {
+            {"-1", "Off", "Your speed range sets the colors on every road."},
+            {"0", "At the limit", comes + "at the speed limit your car shows." + none},
+            {"5", null, null}, {"10", null, null}};
+        for (int i = 2; i < opts.length; i++) {
+            String over = Integer.parseInt(opts[i][0]) * (km ? 2 : 1) + " " + unit + " over";
+            opts[i][1] = over;
+            opts[i][2] = comes + over + " the speed limit your car shows." + none;
+        }
+        r.setting("Speed limit");
+        r.choice(opts, String.valueOf(num("speed_limit", -1)), new Rows.Choice() {
+            @Override public void chose(String v) {
+                a.set("speed_limit", v);
+                rangeGraph.followLimit(Dial.SPEED.over(cfg(), km));
+            }
+        });
     }
 
     /** the readings the colours stretch over: the slider shows them, and the drive so far under it */
@@ -624,6 +683,7 @@ final class Pages {
                         @Override public void chose(String v) { a.set("eff_source", v); a.redraw(); }
                     });
         }
+        if (d == Dial.SPEED) speedLimit(km);
         r.setting(d.rangeTitle);
         int lo = d.low(cfg()), hi = d.high(cfg());
         final TextView span = Look.words(a, rangeText(d, Math.max(d.min, Math.min(d.max, lo)), Math.max(d.min, Math.min(d.max, hi)), km), 18, Look.text);
@@ -634,6 +694,7 @@ final class Pages {
         a.nowDial = d;
         r.setting("This drive");
         final DriveGraph graph = new DriveGraph(a, d, km, tripBased, lo, hi, d.colours(cfg()));
+        graph.followLimit(d.over(cfg(), km));
         graph.load();
         r.column.addView(graph, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(180)));
         a.watchGraph(graph);
@@ -699,7 +760,7 @@ final class Pages {
             // the daemon's periods: Alternate 12, 6 or 2.4 s for both colours; Breathe 8, 5 or 2.5 s; Rainbow 90, 45, 20 s
             String[] pace = alternate ? new String[] {"Each color stays 6 s", "Each color stays 3 s", "Each color stays 1.2 s"}
                     : breathe ? new String[] {"One breath every 8 s", "One breath every 5 s", "One breath every 2.5 s"}
-                    : new String[] {"Through every color in 90 s", "Through every color in 45 s", "Through every color in 20 s"};
+                    : new String[] {"Through the colors in 90 s", "Through the colors in 45 s", "Through the colors in 20 s"};
             boolean calm = !"0".equals(a.store.car("auto_drive_calm", "1"));
             String fast = pace[2] + (calm ? ". While driving it runs at Medium (Calmer while driving)." : ".");
             r.choice(new String[][] {{"0", "Slow", pace[0] + "."}, {"1", "Medium", pace[1] + "."}, {"2", "Fast", fast}},
@@ -839,7 +900,7 @@ final class Pages {
         numberTile("Beat average", "beat_avg_ms", 1500, 200, 5000, 100, "ms",
                 "How much recent music a beat is measured against");
         if (pulse) numberTile("Glow", "pulse_decay", 60, 0, 99, 1, "%", "Higher fades more slowly");
-        else if (flashing(cfg())) numberTile("Flash length", "flash_ms", 350, 50, 1000, 10, "ms", "How long each flash holds");
+        else if (flashing(cfg()) && !m.equals("beat")) numberTile("Flash length", "flash_ms", 350, 50, 1000, 10, "ms", "How long each flash holds");
         int lo = Math.max(20, Math.min(480, num("beat_low_hz", 40)));
         int hi = Math.max(lo + 20, Math.min(500, num("beat_high_hz", 150)));
         Slider s = Slider.span(a, 20, 500, 5, lo, hi, 4);
@@ -880,24 +941,20 @@ final class Pages {
 
     private void settings() {
         a.header("Settings", "How Ambient+ works in this car, whatever the mode");
-        r.setting("Light timing");
-        timing();
-        r.setting("Calmer while driving");
-        r.toggleRow("Calmer while driving", "Less movement at the edge of your sight: whenever the car isn't in Park, Auto "
-                + "and Night Drive pulse more softly and change color at most every other bar, and effects run no faster "
-                + "than Medium.", !"0".equals(a.store.car("auto_drive_calm", "1")),
-                new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { a.store.setCar("auto_drive_calm", on ? "1" : "0"); }
+        r.setting("Fast light changes");
+        r.toggleRow("Fast light changes", "For the beat and the lively modes: up to 2 changes a second. Off, at most 120 an hour. Your car "
+                + "may save each one to memory that wears out. This isn't confirmed, and it's being tested.", a.fast(), new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                        if (on) a.redraw();        // the switch shows what is set: it stays off until the question is answered
+                        a.turnFast(on);
+                    }
                 });
-        if (Host.NEMESIS) {     // HMG-API has this switch on its own page for Ambient+
-            r.setting("Other players");
-            r.toggleRow("Album art from other players", "Also uses the cover of what plays on the head unit itself (USB, "
-                    + "Bluetooth, an app), when its player has one to give; many don't. CarPlay's and Android Auto's "
-                    + "covers are used either way.", "1".equals(a.store.car("players_art", "0")),
-                    new CompoundButton.OnCheckedChangeListener() {
-                        @Override public void onCheckedChanged(CompoundButton b, boolean on) { a.store.setCar("players_art", on ? "1" : "0"); }
-                    });
+        if (a.fast()) {     // what these two set only shows with fast light changes
+            r.setting("Light timing");
+            timing();
+            calmerDriving();
         }
+        if (Host.NEMESIS) otherPlayers();      // HMG-API has this switch on its own page for Ambient+
         r.setting("Highlight color");
         highlightChoice();
         r.setting("Help");
@@ -907,6 +964,26 @@ final class Pages {
                 }), r.action("About Ambient+", "Version, license and open-source notices", new View.OnClickListener() {
                     @Override public void onClick(View v) { a.goPlace(Modes.ABOUT); }
                 }));
+    }
+
+    private void calmerDriving() {
+        r.setting("Calmer while driving");
+        r.toggleRow("Calmer while driving", "Less movement at the edge of your sight: whenever the car isn't in Park, Auto "
+                + "and Night Drive pulse more softly and change color at most every other bar, Pedal fades more slowly as "
+                + "you ease off, and effects run no faster than Medium.", !"0".equals(a.store.car("auto_drive_calm", "1")),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { a.store.setCar("auto_drive_calm", on ? "1" : "0"); }
+                });
+    }
+
+    private void otherPlayers() {
+        r.setting("Other players");
+        r.toggleRow("Album art from other players", "Also uses the cover of what plays on the head unit itself (USB, "
+                + "Bluetooth, an app), when its player has one to give; many don't. CarPlay's and Android Auto's "
+                + "covers are used either way.", "1".equals(a.store.car("players_art", "0")),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { a.store.setCar("players_art", on ? "1" : "0"); }
+                });
     }
 
     private static String timingText(int ms) {
@@ -925,8 +1002,8 @@ final class Pages {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView steps = Look.words(a, a.timingTestOn
-                ? "Move the slider until each flash lands on a click: right is earlier, left is later. With nothing playing, "
-                + "the light flashes twice a second by itself: the test works, but there is nothing to line it up with."
+                ? "Move the slider until each flash lands on a click (at 120 BPM, every other one gets a flash): right is earlier, left is later. With nothing playing, "
+                + "the light flashes once a second by itself: the test works, but there is nothing to line it up with."
                 : "The lamp and the speakers don't react equally fast. To line them up in this car:\n"
                 + "1. Play a steady click track over CarPlay: search for \"metronome 120 BPM\".\n"
                 + "2. Come back here, start the test (3 minutes) and wait 15 seconds while it finds the beat.\n"

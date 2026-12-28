@@ -366,7 +366,8 @@ static void hist_open(const char *key) {
 
 static void fmt_val(char *b, int len, int ok, const char *fmt, double v) { if (ok) snprintf(b, len, fmt, v); else snprintf(b, len, "-"); }
 
-/* once a second: speed, power and both efficiencies, so the app can show what the light did, or would do */
+/* once a second: speed, power, both efficiencies, the pedal and the speed limit (km/h) if the light follows it, so the app
+   can show what the light did, or would do */
 void history_tick(void) {
     pthread_mutex_lock(&T_lock);
     int skip = T.ready == 0 || T.odo < 0 || T.odo_start < 0;
@@ -374,19 +375,22 @@ void history_tick(void) {
     snprintf(key, sizeof key, "%s %ld", T.boot, T.odo_start);
     pthread_mutex_unlock(&T_lock);
     if (skip) return;
-    double sp = 0, kw = 0, tr = 0;
-    int sp_ok = !g_dry && read_speed(&sp), kw_ok = read_power(&kw), tr_ok = trip_eff(&tr, 0) == 1;
+    double sp = 0, kw = 0, tr = 0, ft = 0;
+    int sp_ok = !g_dry && read_speed(&sp), kw_ok = read_power(&kw), tr_ok = trip_eff(&tr, 0) == 1, ft_ok = !g_dry && read_pedal(&ft);
     long long now = now_ms();
     pthread_mutex_lock(&H_lock);
     if (!H.avg_at || now - H.avg_at >= 10000) { H.avg_ok = avg_eff(&H.avg, 0); H.avg_at = now; }
     int fresh = 0;
     if (!H.open || strcmp(key, H.key)) { hist_flush_locked(); hist_open(key); fresh = 1; }
-    char a[16], b[16], c[16], d[16], row[120];
+    int sign = night_drive() || !strcmp(C.mode, "speed") ? limit_shown() : 0;
+    char a[16], b[16], c[16], d[16], e[16], l[16], row[140];
     fmt_val(a, sizeof a, sp_ok, "%.1f", sp);
     fmt_val(b, sizeof b, kw_ok, "%.1f", kw);
     fmt_val(c, sizeof c, tr_ok, "%.2f", tr);
     fmt_val(d, sizeof d, H.avg_ok, "%.2f", H.avg);
-    snprintf(row, sizeof row, "%lld %s %s %s %s\n", (long long)time(NULL), a, b, c, d);
+    fmt_val(e, sizeof e, ft_ok, "%.0f", ft);
+    fmt_val(l, sizeof l, sign > 0, "%.1f", speed_in_kmh() ? sign : sign * KMH_PER_MPH);
+    snprintf(row, sizeof row, "%lld %s %s %s %s %s %s\n", (long long)time(NULL), a, b, c, d, e, l);
     if (H.rows < HIST_MAX_ROWS) {
         int rl = (int)strlen(row);
         if (H.len + rl >= (int)sizeof H.buf) hist_flush_locked();

@@ -15,21 +15,22 @@ final class Modes {
     static final String[][][] TABLE = {
         {{"auto", "Auto", "Colors from the album art that move with the beat and the song's big moments"},
          {"spectrum", "Frequencies", "Bass, mids and highs each get a color; the loudest lights the cabin"},
-         {"pulse", "Pulse", "One color that brightens on every beat"},
-         {"beat", "Color Steps", "A new color on every beat, stepping around the wheel"},
+         {"pulse", "Pulse", "One color that brightens on the beat"},
+         {"beat", "Color Steps", "A new color on the beat, stepping around the wheel"},
          {"christmas", "Christmas", "Red, green, gold and snow white that dance to your music, and fairy lights without it"}},
         {{"speed", "Speed", "The color changes with your speed"},
          {"power", "Power", "The color shows how hard the motor pulls, or how much it regenerates"},
+         {"pedal", "Pedal", "The color follows the accelerator as you press it"},
          {"efficiency", "Efficiency", "The color shows how efficiently you drive"}},
         {{"nightdrive", "Night Drive", "Your speed picks the color; the music moves the brightness"},
-         {"drivepulse", "Drive Mode Pulse", "The car's drive-mode color, brightening on every beat"}},
+         {"drivepulse", "Drive Mode Pulse", "The car's drive-mode color, brightening on the beat"}},
         {{"solid", "Solid", "One steady color"},
          {"alternate", "Alternate", "Two colors taking turns"},
          {"breathe", "Breathe", "Slowly brightens and dims, in one color or two"},
          {"rainbow", "Rainbow", "Travels through all of the car's colors"}}};
 
     /** shipped in the APK's assets/presets; each mode's own is the one named after its key */
-    static final String[] BUILT_IN = {"auto", "spectrum", "gentle", "kick", "album", "pulse", "beat", "speed", "power", "efficiency", "nightdrive", "drivepulse", "solid", "alternate", "breathe", "rainbow", "christmas"};
+    static final String[] BUILT_IN = {"auto", "spectrum", "gentle", "kick", "album", "pulse", "beat", "speed", "power", "pedal", "efficiency", "nightdrive", "drivepulse", "solid", "alternate", "breathe", "rainbow", "christmas"};
 
     private Modes() { }
 
@@ -60,7 +61,25 @@ final class Modes {
 
     static String name(String key) { return row(key)[1]; }
 
-    static String about(String key) { return row(key)[2]; }
+    static String about(String key, boolean fast) {
+        if (!fast) for (String[] r : CALM) if (r[0].equals(key)) return r[1];
+        return row(key)[2];
+    }
+
+    /** what a mode does while fast light changes are off, where that's different */
+    private static final String[][] CALM = {
+        {"auto", "Colors from the album art that change with each song and its big moments"},
+        {"christmas", "Red, green, gold and snow white that change with your music, and slowly without it"},
+        {"speed", "The color changes with your speed, in four steps"},
+        {"nightdrive", "While music plays, your speed picks the color, in four steps"}};
+
+    /** the modes that need fast light changes: without them the service leaves the owner's light on (mode_waits) */
+    static boolean quick(String key) {
+        for (String k : QUICK) if (k.equals(key)) return true;
+        return false;
+    }
+
+    private static final String[] QUICK = {"spectrum", "pulse", "beat", "power", "pedal", "drivepulse", "alternate", "breathe", "rainbow"};
 
     static boolean isEffect(String key) { return placeOf(key) == EFFECTS; }
 

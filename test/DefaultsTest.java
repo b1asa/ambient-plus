@@ -47,7 +47,7 @@ public final class DefaultsTest {
 
         // the gauges
         int n = 0;
-        for (Dial d : new Dial[] {Dial.SPEED, Dial.POWER, Dial.EFFICIENCY}) {
+        for (Dial d : new Dial[] {Dial.SPEED, Dial.POWER, Dial.PEDAL, Dial.EFFICIENCY}) {
             same(service, d.lowKey, String.valueOf(d.lowDefault));
             same(service, d.highKey, String.valueOf(d.highDefault));
             for (int i = 0; i < d.colourKeys.length; i++) same(service, d.colourKeys[i], String.valueOf(d.colourDefaults[i]));

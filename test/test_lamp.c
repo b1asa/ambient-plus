@@ -423,6 +423,156 @@ static void timing_in(const char *mode) {
     gone("settings/lamp_test");
 }
 
+static void effect_settings(const char *mode, int c1, int c2, int speed, int lo, int hi);
+
+/* ---------- fast light changes, off as they come and then on, in the service itself ---------- */
+static void fast_in_service(void) {
+    const Part quick[] = {                          /* Pulse needs them */
+        { 0, 48000, SONG, NULL, NULL, 0 },
+        { 500, 48000, SONG, NULL, NULL, 0 },            /* 1 off: the owner's light, whatever plays */
+        { 2500, 48000, SONG, "fast_changes", "1\n", 0 },
+        { 3300, 48000, SONG, NULL, NULL, 0 },           /* 3 on: it pulses */
+        { 6300, 48000, SONG, "fast_changes", "0\n", 0 },
+        { 7100, 48000, SONG, NULL, NULL, 0 },           /* 5 off again */
+        { 8300, 48000, SONG, NULL, NULL, 0 },
+    };
+    put("settings/fast_rate", "2\n"); put("settings/fast_changes", "0\n");
+    put("settings/mode", "pulse\n"); put("settings/pulse_color", "12\n"); put("settings/brightness_min", "1\n");
+    long from = play("Pulse without and with fast light changes", quick, sizeof quick / sizeof *quick, 40);
+    CHECK(y_seen[1].looks >= 2 && y_seen[1].owner == y_seen[1].looks && !y_seen[1].changes, "off: Pulse changed the light %d times, the owner's was seen %d times of %d",
+          y_seen[1].changes, y_seen[1].owner, y_seen[1].looks);
+    CHECK(!y_seen[3].owner && y_seen[3].bright && y_seen[3].dim && y_seen[3].changes >= 4 && y_seen[3].changes <= 7, "on: %d changes in 3 s, %d looks at full, %d at low, the owner's light %d times",
+          y_seen[3].changes, y_seen[3].bright, y_seen[3].dim, y_seen[3].owner);
+    CHECK(y_seen[5].looks >= 2 && y_seen[5].owner == y_seen[5].looks && !y_seen[5].changes, "off again: %d changes, the owner's light %d times of %d", y_seen[5].changes, y_seen[5].owner, y_seen[5].looks);
+    CHECK(said(from, "music started") == 1, "Pulse took the lamp %d times, not once", said(from, "music started"));
+
+    const Part calm[] = {                           /* Auto, Siri in the middle of a song, a pause, then Solid and Speed's place */
+        { 0, 48000, SONG, NULL, NULL, 0 },
+        { 1000, 48000, SONG, NULL, NULL, 0 },           /* 1 the song */
+        { 5000, VOICE, HUSH, NULL, NULL, 0 },           /* 2 Siri */
+        { 6500, 0, HUSH, NULL, NULL, 0 },               /* 3 a pause longer than idle_seconds */
+        { 9500, 48000, SONG, NULL, NULL, 0 },           /* 4 the next song */
+        { 10500, 48000, SONG, "mode", "solid\n", 0 },   /* 5 the lamp passes straight on to an effect */
+        { 11500, 48000, SONG, NULL, NULL, 0 },
+    };
+    put("settings/mode", "auto\n"); put("settings/idle_seconds", "1\n"); put("settings/effect_color1", "12\n");
+    long before = stats.sent;
+    from = play("Auto without fast light changes", calm, sizeof calm / sizeof *calm, 40);
+    for (int i = 1; i <= 5; i++) CHECK(y_seen[i].looks >= 2 && !y_seen[i].owner, "calm, part %d: the owner's light showed %d times out of %d", i, y_seen[i].owner, y_seen[i].looks);
+    for (int i = 1; i <= 4; i++) CHECK(y_seen[i].changes <= (i == 1), "calm, part %d: %d changes", i, y_seen[i].changes);
+    CHECK(said(from, "music started") == 1 && said(from, "the owner's light is back") == 1, "calm: taken %d times, given back %d times, not once", said(from, "music started"),
+          said(from, "the owner's light is back"));
+    CHECK(stats.sent - before <= 20, "calm: %ld commands for a song, a pause and Solid, starting and stopping included", stats.sent - before);
+    int left = -1;
+    char line[100] = "";
+    CHECK(slurp("state/changes", line, sizeof line) > 0 && sscanf(line, "%d", &left) == 1 && left >= 60 - (stats.sent - before) - 12 && left < 60, "what is left of the hour isn't kept: %s", line);
+}
+
+/* ---------- the allowances themselves, on a clock of their own ---------- */
+static int most_in_an_hour(const long long *when, int n) {
+    int most = 0;
+    for (int i = 0, j = 0; i < n; i++) { while (when[i] - when[j] >= 3600000) j++; if (i - j + 1 > most) most = i - j + 1; }
+    return most;
+}
+
+static void allowances(void) {
+    static long long when[200000];
+    int n = 0;
+    Config keep = C;
+    g_dry = 1;
+    dry_t = 1000000;
+    C.fast_changes = 0; C.max_changes_per_s = 10;
+    rate_reset();
+    for (int i = 0; i < 10 * 3600 * 4; i++, dry_t += 250)   /* ten hours of wanting a change four times a second */
+        if (rate_ok(dry_t, 1)) { rate_note(dry_t); change_note(); when[n++] = dry_t; }
+    CHECK(most_in_an_hour(when, n) <= 120 && n >= 640 && n <= 661, "off: %d in the busiest hour, %d in ten hours", most_in_an_hour(when, n), n);
+    /* giving the light back is never held up, and counts: nothing else goes out until that is made up for */
+    for (int i = 0; i < 8; i++) change_note();
+    CHECK(!change_ok(0) && change_wait() > 7 * 60 && change_wait() <= 9 * 60, "after giving back with nothing left: a wait of %d s", change_wait());
+    CHECK(!take_ok(), "nothing left, yet the lamp may be taken");
+    dry_t += 21 * 60000; CHECK(take_ok() && change_wait() == 0, "after 21 minutes the lamp may not be taken: %.1f left, a wait of %d s", change_room(), change_wait());
+
+    C.fast_changes = 1; C.fast_rate = 2; n = 0;
+    for (int i = 0; i < 3600 * 100; i++, dry_t += 10) if (rate_ok(dry_t, 1)) { rate_note(dry_t); change_note(); when[n++] = dry_t; }
+    CHECK(n >= 7190 && n <= 7205, "on: %d in an hour, not 2 a second", n);
+    int worst = 0;
+    for (int i = 0, j = 0; i < n; i++) { while (when[i] - when[j] >= 10000) j++; if (i - j + 1 > worst) worst = i - j + 1; }
+    CHECK(worst <= 24, "on: %d in ten seconds", worst);
+    C.fast_changes = 0;
+    CHECK(change_room() > 59, "an hour of fast changes used up the other allowance: %.1f left", change_room());
+    g_dry = 0;
+
+    /* kept over a restart */
+    static const struct { const char *text; int ago, want; } kept[] = {
+        { "40 %lld\n", 0, 40 }, { "40 %lld\n", 600, 50 }, { "40 %lld\n", 86400, 60 }, { "40 %lld\n", -86400, 40 },
+        { "-5 %lld\n", 0, 12 }, { "rubbish\n", 0, 60 }, { "2147483647 %lld\n", 0, 60 } };
+    for (int i = 0; i < (int)(sizeof kept / sizeof *kept); i++) {
+        char t[80];
+        snprintf(t, sizeof t, kept[i].text, (long long)time(NULL) - kept[i].ago);
+        put("state/changes", t);
+        change_load();
+        CHECK(fabs(change_room() - kept[i].want) < 0.2, "kept %.12s, %d s ago: %.1f to hand, not %d", kept[i].text, kept[i].ago, change_room(), kept[i].want);
+    }
+    gone("state/changes"); change_load();
+    CHECK(change_room() > 59, "a first start has %.1f to hand", change_room());
+
+    static const struct { const char *mode; int waits; } modes[] = {
+        { "auto", 0 }, { "christmas", 0 }, { "nightdrive", 0 }, { "speed", 0 }, { "efficiency", 0 }, { "solid", 0 }, { "spectrum", 1 }, { "pulse", 1 },
+        { "beat", 1 }, { "power", 1 }, { "pedal", 1 }, { "alternate", 1 }, { "breathe", 1 }, { "rainbow", 1 }, { "rubbish", 1 } };
+    for (int i = 0; i < (int)(sizeof modes / sizeof *modes); i++) for (int fast = 0; fast < 2; fast++) {
+        snprintf(C.mode, sizeof C.mode, "%s", modes[i].mode);
+        C.fast_changes = fast;
+        CHECK(mode_waits() == (modes[i].waits && !fast), "%s, fast light changes %s: waits %d", modes[i].mode, fast ? "on" : "off", mode_waits());
+    }
+
+    /* Speed's four steps, and back and forth over an edge */
+    C = keep;
+    C.fast_changes = 0; C.speed_limit = -1; C.speed_low = 0; C.speed_high = 80; C.speed_color_low = 44; C.speed_color_high = 22;
+    strcpy(C.speed_unit, "mph");
+    int seen[5], ns = 0, held = -1, turns = 0;
+    for (double mph = 0; mph <= 100; mph += 0.5) {
+        int c = speed_light_index(mph * KMH_PER_MPH, held);
+        if (c != held && ns < 5) seen[ns++] = c;
+        held = c;
+    }
+    CHECK(ns == 4 && seen[0] == 44 && seen[3] == 22, "0 to 100 mph: %d steps, #%d to #%d", ns, seen[0], ns ? seen[ns - 1] : -1);
+    held = speed_light_index(19 * KMH_PER_MPH, -1);
+    for (int i = 0; i < 100; i++) { int c = speed_light_index((i & 1 ? 21.5 : 18.5) * KMH_PER_MPH, held); turns += c != held; held = c; }
+    CHECK(turns <= 1, "back and forth between 18.5 and 21.5 mph: %d changes", turns);
+    CHECK(speed_light_index(5 * KMH_PER_MPH, seen[3]) == 44, "a drop from the last step to 5 mph isn't seen");
+    C.fast_changes = 1;
+    CHECK(speed_light_index(40 * KMH_PER_MPH, -1) == speed_wheel_index(40 * KMH_PER_MPH), "with fast light changes: every colour");
+
+    /* the effects at 2 a second: within it, still moving, and two colours still swapped near the dimmest */
+    static const char *const fx[] = { "alternate", "breathe", "rainbow", "solid", "christmas" };
+    g_dry = 1; setenv("AP_PARK", "1", 1);
+    for (int e = 0; e < 5; e++) for (int s = 0; s <= 2; s++) {
+        C.fast_changes = 1; C.fast_rate = 2;
+        effect_settings(fx[e], 5, 40, s, 1, 10);
+        effect_forget();
+        dry_t += 60000; change_room();
+        long long t0 = dry_t;
+        int active = 0, late = 0, level = 1;
+        long from = log_size();
+        for (long long t = 0; t < 60000;) { dry_t = t0 + t; t += effect_step(t0 + t, &active); }
+        read_sent(from);
+        for (int i = 0; i < nsent; i++) { if (sent[i].rgb < 0) level = sent[i].level; else if (level > 4) late++; }
+        CHECK(nsent <= 125 && (e == 3 ? nsent <= 4 : nsent >= 7), "%s speed %d at 2 a second: %d commands in a minute", fx[e], s, nsent);
+        if (e == 1) CHECK(late <= nsent / 20, "breathe speed %d: %d colours came at more than level 4", s, late);
+    }
+    C.fast_changes = 0;
+    effect_settings("christmas", 5, 40, 2, 1, 10);
+    effect_forget();
+    { dry_t += 3600000; change_room();
+      long long t0 = dry_t; int active = 0; long from = log_size();
+      for (long long t = 0; t < 3600000;) { dry_t = t0 + t; t += effect_step(t0 + t, &active); }
+      read_sent(from);
+      CHECK(nsent >= 28 && nsent <= 34, "Christmas without music and without fast light changes: %d commands in an hour", nsent); }
+    g_dry = 0; unsetenv("AP_PARK");
+    C = keep;
+    effect_forget(); rate_reset(); base.valid = 0; forget_sent();
+}
+
 static void effect_settings(const char *mode, int c1, int c2, int speed, int lo, int hi) {
     snprintf(C.mode, sizeof C.mode, "%s", mode);
     C.effect_color1 = c1; C.effect_color2 = c2; C.effect_speed = speed;
@@ -485,6 +635,7 @@ int main(int argc, char **argv) {
     put("lamp/hev", "");
     put("build.prop", "ro.build.product=CVEV.USA.S5W_M.V009.001.260507\n");
     at(settings_dir, sizeof settings_dir, "settings");
+    put("settings/fast_changes", "1\n"); put("settings/fast_rate", "25\n");     /* what is heard and when it's sent, without the pacing; allowances() and fast_in_service() have that */
     settings_load(settings_dir);
     at(diag_dir, sizeof diag_dir, "diag");
     char ours[128];
@@ -496,6 +647,7 @@ int main(int argc, char **argv) {
         put("settings/palette", "kia\n");
         if (!strcmp(argv[1], "songs")) songs_in(argv[2]);
         else if (!strcmp(argv[1], "timing")) timing_in(argv[2]);
+        else if (!strcmp(argv[1], "fast")) { allowances(); fast_in_service(); }
         else must(0, argv[1]);
         goto end;
     }
@@ -548,6 +700,27 @@ int main(int argc, char **argv) {
     snprintf(C.speed_unit, sizeof C.speed_unit, "mph"); C.speed_low = C.speed_high = 50;
     CHECK(speed_wheel_index(49 * KMH_PER_MPH) == 44 && speed_wheel_index(50 * KMH_PER_MPH) == 22, "low = high = 50 mph: %d, %d",
           speed_wheel_index(49 * KMH_PER_MPH), speed_wheel_index(50 * KMH_PER_MPH));
+
+    /* ---------- the car's speed-limit sign: what counts as one, and the range without it ---------- */
+    snprintf(C.speed_unit, sizeof C.speed_unit, "mph"); C.speed_low = 0; C.speed_high = 80;
+    CHECK(parse_limit_reply("speed.limit 45\n") == 45 && parse_limit_reply("speed.limit 90") == 90, "a sign of 45 mph, and of 90");
+    CHECK(!parse_limit_reply("speed.limit -\n") && !parse_limit_reply("") && !parse_limit_reply("speed.limit \n") && !parse_limit_reply("speed 45\n")
+          && !parse_limit_reply("speed.limit 45x") && !parse_limit_reply("speed.limit -45"), "no sign is taken for one");
+    CHECK(!parse_limit_reply("speed.limit 100\n") && !parse_limit_reply("speed.limit 3"), "100 mph, or 3: not a sign");
+    { char ln[64];
+      C.speed_limit = 5;
+      CHECK(speed_over() == 5, "5 over in mph: %d", speed_over());
+      limit_forget(); limit_tick(1000);     /* there is no helper to ask: as in a car that shows none */
+      double lo, hi; speed_range(&lo, &hi);
+      CHECK(!limit_shown() && lo == 0 && hi == 80 && speed_wheel_index(80 * KMH_PER_MPH) == 22, "no sign: the owner's range, %.1f to %.1f", lo, hi);
+      speed_line(ln, sizeof ln, 42 * KMH_PER_MPH, 30);
+      CHECK(!strcmp(ln, "speed 42.00 30 0\n"), "the app's line without a sign: %s", ln);
+      snprintf(C.speed_unit, sizeof C.speed_unit, "kmh");
+      CHECK(speed_over() == 10 && parse_limit_reply("speed.limit 130") == 130 && !parse_limit_reply("speed.limit 165"), "km/h: twice as far over, and signs to 160");
+      C.speed_limit = -1;
+      speed_line(ln, sizeof ln, 42, 30);
+      CHECK(!strcmp(ln, "speed 42.00 30\n") && !limit_shown(), "the app's line with the setting off: %s", ln);
+      limit_forget(); }
 
     /* ---------- power from the motors' totals ---------- */
     double kw = 0;
@@ -609,16 +782,79 @@ int main(int argc, char **argv) {
 
     /* ---------- power colours ---------- */
     C.power_low = -50; C.power_high = 150; C.power_color_low = 0; C.power_color_zero = 44; C.power_color_high = 22;
-    CHECK(power_wheel_index(-50) == 0 && power_wheel_index(0) == 44 && power_wheel_index(150) == 22 && power_wheel_index(-200) == 0,
-          "power colours: %d %d %d %d", power_wheel_index(-50), power_wheel_index(0), power_wheel_index(150), power_wheel_index(-200));
+    CHECK(power_wheel_index(-50, -1) == 0 && power_wheel_index(0, -1) == 44 && power_wheel_index(150, -1) == 22 && power_wheel_index(-200, -1) == 0,
+          "power colours: %d %d %d %d", power_wheel_index(-50, -1), power_wheel_index(0, -1), power_wheel_index(150, -1), power_wheel_index(-200, -1));
     for (int v = -50; v <= -5; v += 5) {
-        int c = power_wheel_index(v);
+        int c = power_wheel_index(v, -1);
         CHECK((c == 0 || c >= 44) && !wheel_pale(c), "regeneration %d kW: %d", v, c);
     }
-    for (int v = 5; v <= 150; v += 5) { int c = power_wheel_index(v); CHECK(c >= 22 && c <= 44, "driving %d kW: %d", v, c); }
+    for (int v = 5; v <= 150; v += 5) { int c = power_wheel_index(v, -1); CHECK(c >= 22 && c <= 44, "driving %d kW: %d", v, c); }
     C.power_low = 10;
-    CHECK(power_wheel_index(-20) == 0 && power_wheel_index(150) == 22, "no regeneration in the range: %d %d",
-          power_wheel_index(-20), power_wheel_index(150));
+    CHECK(power_wheel_index(-20, -1) == 0 && power_wheel_index(150, -1) == 22, "no regeneration in the range: %d %d",
+          power_wheel_index(-20, -1), power_wheel_index(150, -1));
+
+    /* ---------- a reading on the edge between two colours doesn't flicker; the ends are always reached ---------- */
+    { int held = -1, flips = 0;
+      C.pedal_low = 0; C.pedal_high = 60; C.pedal_color_low = 44; C.pedal_color_high = 22;
+      double edge = 0;
+      for (double v = 0; v < 60; v += .01) if (pedal_wheel_index(v, -1) != pedal_wheel_index(v + .01, -1)) { edge = v; if (v > 25) break; }
+      for (int i = 0; i < 200; i++) { int c = pedal_wheel_index(edge + (i % 2 ? .3 : -.3), held); flips += held >= 0 && c != held; held = c; }
+      CHECK(edge > 25 && !flips, "0.3%% to either side of %.2f%%: %d changes", edge, flips);
+      held = -1;
+      for (double v = 0; v <= 100; v += .39) { int c = pedal_wheel_index(v, held); CHECK(held < 0 || c <= held, "pressing further, back from %d to %d at %.1f%%", held, c, v); held = c; }
+      CHECK(held == 22, "on the floor: %d", held);
+      for (double v = 100; v >= 0; v -= .39) held = pedal_wheel_index(v, held);
+      CHECK(pedal_wheel_index(0, held) == 44, "foot off: %d", pedal_wheel_index(0, held));
+      C.pedal_low = C.pedal_high = 50;
+      CHECK(pedal_wheel_index(20, -1) == 44 && pedal_wheel_index(80, 44) == 22, "low = high = 50%%: %d, %d", pedal_wheel_index(20, -1), pedal_wheel_index(80, 44));
+      C.pedal_low = 0; C.pedal_high = 60; }
+
+    /* ---------- the pedal: what the car's number means ---------- */
+    { double pct = -1;
+      char told[64];
+      gone("state/pedal_scale"); pedal_load();
+      CHECK(!pedal_percent(-1, 1000, &pct) && !pedal_percent(300, 1000, &pct) && !pedal_percent(NAN, 1000, &pct), "a number no pedal gives");
+      pedal_told(told, sizeof told); CHECK(!strcmp(told, "none"), "nothing yet: %s", told);
+      CHECK(pedal_percent(0, 1000, &pct) && pct == 0 && !exists("state/pedal_scale"), "foot off says nothing of the scale: %.1f", pct);
+      CHECK(pedal_percent(40, 1100, &pct) && pct == 40 && !exists("state/pedal_scale"), "a whole number could be either: %.1f", pct);
+      CHECK(pedal_percent(12.5, 1200, &pct) && pct == 12.5 && exists("state/pedal_scale"), "a fraction: percent, %.1f", pct);
+      CHECK(pedal_percent(100, 1300, &pct) && pct == 100, "on the floor: %.1f", pct);
+      CHECK(pedal_percent(140, 1400, &pct) && pct == 100, "once known it stays: %.1f", pct);
+      pedal_told(told, sizeof told); CHECK(!strcmp(told, "140.0 most 140.0 of 100"), "for the report: %s", told);
+      pedal_load(); CHECK(pedal_percent(51, 1500, &pct) && pct == 51, "known from the last drive: %.1f", pct);
+      gone("state/pedal_scale"); pedal_load();
+      pedal_percent(0, 1000, &pct);
+      CHECK(pedal_percent(140, 1100, &pct) && pct == 100 && !exists("state/pedal_scale"), "one number over 100 could be a stray: %.1f", pct);
+      pedal_percent(140, 1200, &pct); CHECK(!exists("state/pedal_scale"), "the same one again");
+      CHECK(pedal_percent(153, 1300, &pct) && pct == 60 && exists("state/pedal_scale"), "two of them: 0 to 255, %.1f", pct);
+      pedal_load(); CHECK(pedal_percent(51, 1400, &pct) && pct == 20, "0 to 255 known from the last drive: %.1f", pct);
+      put("state/pedal_scale", "7\n"); pedal_load(); CHECK(pedal_percent(51, 1500, &pct) && pct == 51, "a damaged file: %.1f", pct);
+      gone("state/pedal_scale"); pedal_load();
+      int used = 0;
+      for (int t = 0; t < 60000; t += 100) used += pedal_percent(255, 1000 + t, &pct);
+      CHECK(!used, "a car that always says 255 has no pedal to show: used %d times", used);
+      CHECK(pedal_percent(0, 70000, &pct) && pedal_percent(255, 70100, &pct) && pct == 100, "one that moves after all: %.1f", pct);
+      CHECK(pedal_percent(255, 89000, &pct) && !pedal_percent(255, 90100, &pct), "nobody holds it down for over 20 s");
+      gone("state/pedal_scale"); pedal_load();
+      CHECK(parse_pedal_reply("pedal.accel 12.6\n", &pct) && pct == 12.6 && !parse_pedal_reply("pedal.accel -\n", &pct) && !parse_pedal_reply("refused\n", &pct),
+            "the reply: %.1f", pct); }
+
+    /* ---------- the pedal as the light shows it: a push at once, letting go as a fade ---------- */
+    for (int calm = 0; calm < 2; calm++) {
+        gauge_forget();
+        CHECK(pedal_shown(0, 1000, calm) == 0 && pedal_shown(50, 1100, calm) == 50, "a push isn't shown at once");
+        double was = 50;
+        int half = 0;
+        for (int t = 1200; t < 5000; t += 100) {
+            double x = pedal_shown(0, t, calm);
+            CHECK(x <= was && x >= 0, "letting go, %d ms: %.1f after %.1f", t - 1100, x, was);
+            if (!half && x <= 25) half = t - 1100;
+            was = x;
+        }
+        CHECK(was == 0 && half >= (calm ? 300 : 100) && half <= (calm ? 500 : 300), "%s: half way after %d ms, in the end %.2f", calm ? "driving" : "parked", half, was);
+        CHECK(pedal_shown(3, 5000, calm) < 3, "a trembling foot isn't smoothed");
+    }
+    gauge_forget();
 
     /* ---------- counter steps and speed replies ---------- */
     CHECK(regen_step(100, 130) == 30 && regen_step(900, 12) == 12 && regen_step(5, 5000) == 0, "regeneration counter steps");
@@ -632,7 +868,7 @@ int main(int argc, char **argv) {
     Owner o; int dirty;
     put("state/user_light", "not a light\n");
     CHECK(!saved(&o, &dirty), "unreadable text loaded");
-    Owner w = { 1, 16, 32, 239, 11, 1, 1 };
+    Owner w = { .valid = 1, .r = 16, .g = 32, .b = 239, .bright = 11, .drive = 1, .dim = 1 };
     saved_write(&w, 1);
     CHECK(saved(&o, &dirty) && o.r == 16 && o.g == 32 && o.b == 239 && o.bright == 11 && o.drive == 1 && dirty == 1,
           "in use: %d %d %d %d %d dirty %d", o.r, o.g, o.b, o.bright, o.drive, dirty);
@@ -645,6 +881,15 @@ int main(int argc, char **argv) {
     CHECK(saved(&o, &dirty) && o.dim == 2, "dim 2: %d", o.dim);
     put("state/user_light", "16 32 239 11 1 0\n");
     CHECK(saved(&o, &dirty) && o.dim == -1, "six fields (0.7.x): dim %d", o.dim);
+    put("state/user_light", "16 32 239 11 1 1 2\n");
+    CHECK(saved(&o, &dirty) && dirty == 1 && o.dim == 2 && !o.low.valid, "seven fields (beta 2): dim %d, a lower light %d", o.dim, o.low.valid);
+    w.low = (Lower){ 1, 2, 1, 320, 28, 239 }; saved_write(&w, 1);
+    CHECK(saved(&o, &dirty) && dirty == 1 && o.dim == 2 && o.low.valid && o.low.colours == 2 && o.low.speed == 1 && o.low.r == 320 && o.low.b == 239,
+          "with a lower light: %d, %d %d", o.low.valid, o.low.colours, o.low.r);
+    { int f[7]; char was[100]; slurp("state/user_light", was, sizeof was);
+      CHECK(sscanf(was, "%d %d %d %d %d %d %d", &f[0], &f[1], &f[2], &f[3], &f[4], &f[5], &f[6]) == 7 && f[2] == 239 && f[5] == 1 && f[6] == 2,
+            "an older version can't read the file: %s", was); }
+    w.low.valid = 0;
 
     /* ---------- the lamp test, through the request file ---------- */
     put("hmgapi/installed.txt", "version 1.0.2\n");
@@ -804,9 +1049,9 @@ int main(int argc, char **argv) {
     slurp("pub/drive_0.csv", b, sizeof b);
     CHECK(rows_in("pub/drive_0.csv") == 70, "70 rows: %d", rows_in("pub/drive_0.csv"));
     CHECK(!strncmp(b, "# drive boot-3 2000 ", 20), "header: %.40s", b);
-    { char *row = strchr(b, '\n'), sp[16] = "", pw[16] = "", tr[16] = "", av[16] = ""; long long ts;
-      CHECK(row && sscanf(row + 1, "%lld %15s %15s %15s %15s", &ts, sp, pw, tr, av) == 5 && !strcmp(sp, "-") && !strcmp(tr, "-")
-            && !strcmp(av, "3.00"), "first row: %.60s", row ? row + 1 : "none"); }
+    { char *row = strchr(b, '\n'), sp[16] = "", pw[16] = "", tr[16] = "", av[16] = "", ft[16] = ""; long long ts;
+      CHECK(row && sscanf(row + 1, "%lld %15s %15s %15s %15s %15s", &ts, sp, pw, tr, av, ft) == 6 && !strcmp(sp, "-") && !strcmp(tr, "-")
+            && !strcmp(av, "3.00") && !strcmp(ft, "-"), "first row: %.60s", row ? row + 1 : "none"); }
     history_reset(); history_tick(); history_flush();
     CHECK(rows_in("pub/drive_0.csv") == 71 && !exists("pub/drive_1.csv"), "a service restart in the same drive: %d rows",
           rows_in("pub/drive_0.csv"));
@@ -971,12 +1216,12 @@ int main(int argc, char **argv) {
         static char rt[200000];
         slurp("pub/report.txt", rt, sizeof rt);
         CHECK(!strncmp(rt, "Ambient+ report\n", 16), "report.txt: %.40s", rt);
-        CHECK(strstr(rt, "\nmode=beat\n") && strstr(rt, "\nauto_lead_ms=60\nlinked=?\nmode="), "the settings in the report: %.1500s", rt);
+        CHECK(strstr(rt, "\nmode=beat\n") && strstr(rt, "\nauto_lead_ms=60\nfast_changes=1\nfast_rate=25\nlinked=?\nmode="), "the settings in the report: %.1500s", rt);
         CHECK(!strstr(rt, "Not A Setting") && !strstr(rt, "hidden") && !strstr(rt, "a secret"), "something that isn't a setting in the report");
         CHECK(strstr(rt, "\nauto-dst 1.4.2\n") && strstr(rt, "\nambient-plus ?\n"), "the mods' versions");
         CHECK(strstr(rt, "from the older file") && strstr(rt, "album art: listening") && !strstr(rt, "not ours"), "HMG-API's log");
         CHECK(strstr(rt, "NullPointerException\n\tat a.b\n") && !strchr(rt, '\033'), "the app's crash");
-        CHECK(strstr(rt, "\nspeed=") && strstr(rt, "\nplay=") && strstr(rt, "\n--- log ---\n"), "the readings and the log");
+        CHECK(strstr(rt, "\nspeed=") && strstr(rt, "\npedal=none\n") && strstr(rt, "\nlimit=none (no answer)\n") && strstr(rt, "\nplay=") && strstr(rt, "\n--- log ---\n"), "the readings and the log");
         const char *keep = getenv("AP_KEEP_REPORT");    /* to look at one */
         if (keep) { FILE *f = fopen(keep, "w"); if (f) { fputs(rt, f); fclose(f); } }
         gone("settings/linked"); gone("settings/.hidden"); gone("settings/Not A Setting"); gone("settings/mode"); gone("settings/auto_lead_ms");
@@ -1176,6 +1421,7 @@ int main(int argc, char **argv) {
         meter_open();
         songs_in("auto"); songs_in("beat");
         timing_in("beat"); timing_in("auto"); timing_in("rainbow");
+        allowances(); fast_in_service();
     }
 
 end:

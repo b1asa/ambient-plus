@@ -48,14 +48,18 @@ bash test/lamp_parts.sh "$W/test_lamp"
 "$W/test_players"
 "$W/test_nemesis" test/nemesis_standin.py | tail -1
 "$W/test_artsrc" "$W/ambientd" | grep -v '^[0-9][0-9]-[0-9][0-9] ' | tail -1
-n=0
-for song in "${SONGS[@]}"; do
-    for set in test/presets/*/; do
-        "$W/ambientd" --analyze "$song" "$set" test/art/sunset.jpg > "$W/run.txt" 2>&1 \
-            || { say "FAIL $song with $set:"; tail -5 "$W/run.txt"; exit 1; }
-        n=$((n + 1))
-    done
+one() {     # one <AP_FAST or nothing> <song> <settings>
+    local out; out=$(mktemp "$W/run.XXXXXX")
+    env ${1:+AP_FAST=$1} "$W/ambientd" --analyze "$2" "$3" test/art/sunset.jpg > "$out" 2>&1 \
+        || { say "FAIL $2 with $3, AP_FAST=$1:"; tail -5 "$out"; return 1; }
+    rm -f "$out"
+}
+export -f one say; export W
+n=0; runs=()
+for fast in "" 2 25; do     # fast light changes off, on, and on without their pacing
+    for song in "${SONGS[@]}"; do for set in test/presets/*/; do runs+=("$fast" "$song" "$set"); n=$((n + 1)); done; done
 done
+printf '%s\0' "${runs[@]}" | xargs -0 -n 3 -P 4 bash -c 'one "$@"' one || exit 1
 no_reports
 say "songs with every test preset: $n runs, no sanitizer reports"
 
@@ -67,7 +71,7 @@ long() {   # long <passes> <settings>: prints "commands peak-per-second max-RSS-
     rm -f "$W/fifo"; mkfifo "$W/fifo"
     ( for _ in $(seq "$1"); do cat "${SONGS[@]}"; done > "$W/fifo" ) &
     local r
-    r=$(AP_PARK=1 /usr/bin/time -l build/ambientd-host --analyze "$W/fifo" "$2" test/art/sunset.jpg 2> "$W/time.txt" | awk "$PEAK")
+    r=$(AP_PARK=1 AP_FAST=25 /usr/bin/time -l build/ambientd-host --analyze "$W/fifo" "$2" test/art/sunset.jpg 2> "$W/time.txt" | awk "$PEAK")
     wait
     echo "$r $(awk '/maximum resident/ {print $1}' "$W/time.txt")"
 }

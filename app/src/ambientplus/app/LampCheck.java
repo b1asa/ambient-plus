@@ -44,7 +44,7 @@ final class LampCheck {
                       + get("silence") + " dB counts as silence. If the lights still don't follow the music, send this "
                       + "report.";
             detail = (other == null ? "" : "This car takes " + make(other) + "'s colors, not " + make(get("wheel"))
-                    + "'s. Ambient+ uses them from now on.\n\n") + audio + missing() + restore;
+                    + "'s. Ambient+ uses them from now on.\n\n") + audio + lower() + missing() + restore;
         } else {
             boolean colourSeen = "yes".equals(sawColour), brightSeen = "yes".equals(sawBrightness);
             String what = !colourSeen && !brightSeen ? "color and brightness" : !colourSeen ? "color" : "brightness";
@@ -69,7 +69,7 @@ final class LampCheck {
                     b.append(b.length() > 0 ? " " : "").append("The lamp didn't take the test brightness levels.");
                 why = b.length() > 0 ? b.toString() : "The lamp took only some of the test values.";
             }
-            detail = why + restore;
+            detail = why + lower() + restore;
         }
     }
 
@@ -86,11 +86,22 @@ final class LampCheck {
 
     /** the modes this car gave no reading for; nothing when the service is too old to say */
     private String missing() {
-        boolean speed = get("speed").startsWith("none"), motors = get("ev").startsWith("0/");
-        if (!speed && !motors) return "";
-        return "\n\nThe car gave no reading for " + (speed ? "its speed" : "") + (speed && motors ? " or " : "")
-                + (motors ? "its electric motors" : "") + ", so " + (speed ? "Speed and Night Drive" : "")
-                + (speed && motors ? ", and " : "") + (motors ? "Power and Efficiency" : "") + " may not work here.";
+        String what = "", modes = "";
+        String[][] all = {{"speed", "none", "its speed", "Speed and Night Drive"}, {"pedal", "none", "its accelerator pedal", "Pedal"},
+                {"ev", "0/", "its electric motors", "Power and Efficiency"}};
+        for (String[] a : all) {
+            if (!get(a[0]).startsWith(a[1])) continue;
+            what += (what.isEmpty() ? "" : " or ") + a[2];
+            modes += (modes.isEmpty() ? "" : ", and ") + a[3];
+        }
+        return what.isEmpty() ? "" : "\n\nThe car gave no reading for " + what + ", so " + modes + " may not work here.";
+    }
+
+    /** cars with a second light, low in the doors: that it didn't take the colors, though the lamp did */
+    private String lower() {
+        if (!r.containsKey("lc") || all(get("lc"))) return "";
+        return "\n\nThe lower door lights " + (get("lc").startsWith("0/") ? "didn't take the test colors."
+                : "took only some of the test colors.") + " Please send this report.";
     }
 
     /** a reading for the summary: "none" without the reason, which the full report holds */
@@ -129,14 +140,15 @@ final class LampCheck {
         return "AP " + get("v") + (Host.NEMESIS ? " NEM " + get("nem") : " HMG " + get("hmg")) + "\n"
                 + get("product") + "\n"
                 + "saw colour " + answer(sawColour) + " brightness " + answer(sawBrightness) + "\n"
-                + "lamp svc " + get("svc") + " reply " + get("reply") + " c " + get("c") + " b " + get("b")
+                + "lamp svc " + get("svc") + " reply " + get("reply") + " c " + get("c") + (r.containsKey("lc") ? " lc " + get("lc") : "") + " b " + get("b")
                 + " restored " + get("restored") + "\n"
                 + "user " + get("user") + " dim " + get("dim") + " dm " + get("dm") + " usm " + get("usm") + "\n"
                 + "mode " + get("mode") + " on " + get("enabled") + " range " + get("range") + "\n"
                 + "audio loop " + get("loop") + " rate " + get("rate") + " songs " + get("songs") + " peak "
                 + get("peak") + " sent " + get("sent") + " chk " + get("chk") + "\n"
                 + "wheel " + get("wheel") + (r.containsKey("c2") ? " c2 " + get("c2") : "") + " speed " + brief("speed")
-                + " park " + brief("park") + " ev " + get("ev") + " play " + get("play") + "\n"
+                + " park " + brief("park") + (r.containsKey("pedal") ? " pedal " + brief("pedal") : "") + " ev " + get("ev") + " play " + get("play") + "\n"
+                + (r.containsKey("limit") ? "limit " + brief("limit") + "\n" : "")
                 + "mods " + get("mods");
     }
 

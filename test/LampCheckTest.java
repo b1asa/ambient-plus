@@ -77,9 +77,26 @@ public class LampCheckTest {
         k = run("speed=0\npark=yes\nev=9/9", "yes", "yes");
         check(!has(k.detail, "no reading"), "all readings there: " + k.detail);
         check(!has(run("", "yes", "yes").detail, "no reading"), "an older service says nothing of readings");
+        k = run("speed=none (no answer)\npark=yes\npedal=none\nev=0/9", "yes", "yes");
+        check(has(k.detail, "its speed or its accelerator pedal or its electric motors", "Night Drive, and Pedal, and Power and Efficiency"), "no pedal either: " + k.detail);
+        k = run("speed=0\npark=yes\npedal=0.0 most 12.5 of 100\nev=9/9", "yes", "yes");
+        check(!has(k.detail, "no reading") && k.shareText().contains("pedal 0.0 most 12.5 of 100"), "the pedal in the summary: " + k.shareText());
 
-        String long1 = "speed=none (no answer)\npark=none (no answer)\nev=0/9\nplay=0:0@48000,0:2@48000,0:5@44100\nwheel=hyundai\n"
-                + "wheel2=kia\nc=0/3\nc2=0/3\n";
+        // the car's speed-limit sign
+        k = run("limit=45 a47b5408feff01ff0000000000002dff0000020300f01800", "yes", "yes");
+        check(k.shareText().contains("limit 45 a47b"), "the sign and its frame in the summary: " + k.shareText());
+        k = run("limit=none (registered, no frame)", "yes", "yes");
+        check(k.shareText().contains("limit none\n"), "no sign: " + k.shareText());
+
+        // the lower light of cars with two
+        check(!has(k.detail, "lower") && !k.shareText().contains(" lc "), "one light: nothing said of a lower one");
+        k = run("lc=3/3", "yes", "yes");
+        check(!has(k.detail, "lower") && k.shareText().contains("c 3/3 lc 3/3 b 3/3"), "the lower light works: " + k.shareText());
+        check(has(run("lc=0/3", "yes", "yes").detail, "lower door lights didn't take"), "the lower light took nothing");
+        check(has(run("lc=2/3", "no", "yes").detail, "lower door lights took only some"), "the lower light took some");
+
+        String long1 = "speed=none (no answer)\npark=none (no answer)\npedal=255.0 most 255.0 of 255\nev=0/9\nplay=0:0@48000,0:2@48000,0:5@44100\nwheel=hyundai\n"
+                + "wheel2=kia\nc=0/3\nc2=0/3\nlc=0/3\nlimit=130 a47b5408feff01ff00000000000082ff0000020300f01800\n";
         String all = run(long1, "no", "no").shareText();
         check(all.length() <= 650 && all.contains("play 0:0@48000") && all.contains("mods auto-dst"), "the longest summary, whole: "
                 + all.length() + " characters");

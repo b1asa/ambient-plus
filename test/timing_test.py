@@ -9,6 +9,7 @@ Plays a click track (113 BPM: the same kind of track the owner plays over CarPla
   - moving Light timing moves the flashes by that much (positive: earlier, negative: later), within 10 ms of the
     flashes at 0 ms (the analysis itself adds a constant ~10 ms, which the owner's setting takes up with the rest);
   - it stays within 10 lamp commands a second.
+The same at the 2 a second of fast light changes, where every other click gets its flash.
 Also checks that the test ends by itself (a stale lamp_test file does nothing), and, on test/make_songs.py's pop
 song when it's there (build/songs), calmer while driving: out of Park the light changes colour less often and less
 quickly (no more than a third of the parked show's colour changes within 1.5 s of the last), its beat pulses are no
@@ -51,7 +52,7 @@ def run(host, raw, settings, env=None):
     for k, v in settings.items():
         open(os.path.join(d, k), "w").write(str(v) + "\n")
     out = subprocess.run([host, "--analyze", raw, d], capture_output=True, text=True, check=True,
-                         env=dict(os.environ, **(env or {}))).stdout
+                         env=dict(os.environ, **dict({"AP_FAST": "25"}, **(env or {})))).stdout
     cmds = []
     for line in out.splitlines():
         m = re.search(r"DRY config mode 5 data (\d+) t=(\d+)", line)
@@ -94,6 +95,13 @@ def main():
         if lead == 0 and abs(base) > 25: fails.append(f"at 0 ms the flashes are {base:+.0f} ms from the clicks")
         if len(lows) < len(flashes) - 1: fails.append(f"timing {lead}: the lamp didn't go low between flashes")
         if busiest > 10: fails.append(f"timing {lead}: {busiest} commands in one second")
+    cmds = run(host, raw, {"mode": "auto", "lamp_test": f"timing {until}", "auto_lead_ms": 0}, {"AP_FAST": "2"})
+    flashes = [t for t, k, v in cmds if k == "b" and v == 10 and t > 8000]
+    offs = [min((f - c for c in clicks), key=abs) for f in flashes]
+    gaps = [b - a for a, b in zip(flashes, flashes[1:])]
+    print(f"  at 2 a second: {len(flashes)} flashes in {SECS - 8} s, {min(gaps)} to {max(gaps)} ms apart, {sum(offs) / len(offs):+.0f} ms from the click")
+    if max(abs(o - base) for o in offs) > 25: fails.append("at 2 a second a flash is off its click")
+    if max(gaps) > 1700 or len(cmds) > 2 * SECS + 4: fails.append(f"at 2 a second: flashes up to {max(gaps)} ms apart, {len(cmds)} commands")
     stale = run(host, raw, {"mode": "auto", "lamp_test": f"timing {int(time.time()) - 5}"})
     if sum(1 for t, k, v in stale if k == "b" and v == 10) > len(clicks) // 2:
         fails.append("an expired timing test still flashed every beat")

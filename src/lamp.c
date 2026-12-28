@@ -7,18 +7,20 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #include "ambientd.h"
 
 extern char **environ;
 
-Owner base = { 0, 0, 0, 0, 0, 0, -1 };
-LampStats stats = { 0, 0, 0, -200, { 0, 0, 0, 0 } };
+Owner base = { .dim = -1 };
+LampStats stats = { 0, 0, 0, -200, { 0, 0, 0, 0 }, 0 };
 pid_t pending_pid;
 int we_set_dim, we_set_link, pulse_applied = -1;
 long long dry_t;
@@ -192,22 +194,26 @@ void helper_keep(int wait_ms) {
     helper_start(wait_ms);
 }
 
-static int helper_send(const char *line, int confirm) {
+/* key: the start of a line it says before its "ok"; the rest of that line goes to out */
+int helper_ask(const char *line, int confirm, const char *key, char *out, int len) {
     if (helper_start(READY_MS)) return -1;
-    size_t len = strlen(line);
-    if (write(h_wr, line, len) != (ssize_t)len) { helper_stop(0); return -1; }
+    ssize_t whole = (ssize_t)strlen(line);
+    if (write(h_wr, line, whole) != whole) { helper_stop(0); return -1; }
     if (confirm) {
         char b[128];
         long long deadline = now_ms() + 1000;
         do {
             if (read_line_by(h_rd, b, sizeof b, deadline) < 0) { helper_stop(0); return -1; }
+            if (key && !strncmp(b, key, strlen(key))) snprintf(out, len, "%s", b + strlen(key));
         } while (!strstr(b, "ok"));
     }
     return 0;
 }
 
+static int helper_send(const char *line, int confirm) { return helper_ask(line, confirm, NULL, NULL, 0); }
+
 /* ---------- service call: the fallback ---------- */
-static void call_service(char **argv, int confirm) {
+void call_service(char **argv, int confirm) {
     wait_pending();
     pid_t p = spawn(argv, -1, NULL);
     if (p < 0) return;
@@ -226,7 +232,8 @@ void lamp_tell(void) {
     meter_broadcast(b, n);
 }
 
-void light_rgb(int r, int g, int b, int confirm) {
+static void upper_rgb(int r, int g, int b, int confirm) {
+    change_note();
     if (g_dry) { say("DRY rgb %d %d %d t=%lld", r, g, b, dry_t); return; }
     reap();
     char line[64];
@@ -244,7 +251,19 @@ void light_rgb(int r, int g, int b, int confirm) {
     lamp_tell();
 }
 
+void light_rgb(int r, int g, int b, int confirm) {
+    upper_rgb(r, g, b, confirm);
+    if (!g_dry) lower_follow(r, g, b, confirm);
+}
+
+void light_own_colour(void) {
+    if (!base.valid) return;
+    upper_rgb(base.r, base.g, base.b, 1);
+    if (lower_is_ours()) lower_give_back(&base);
+}
+
 void light_config(int mode, int data, int confirm) {
+    change_note();
     if (g_dry) { say("DRY config mode %d data %d t=%lld", mode, data, dry_t); return; }
     reap();
     char line[64];
@@ -358,19 +377,24 @@ static void owner_from(const LampStatus *s, Owner *o) {
     o->dim = s->v[7] == 1 || s->v[7] == 2 ? s->v[7] : -1;
 }
 
-/* ---------- the saved copy of the owner's light: "r g b brightness drive_mode dirty dim" ---------- */
+/* ---------- the saved copy of the owner's light: "r g b brightness drive_mode dirty dim" ----------
+   and on a car with a lower light its "colours speed r g b". A copy from before Ambient+ knew of that light has none. */
 static void state_path(char *b, int len, const char *name) { snprintf(b, len, "%s/%s", P.state, name); }
 
 static int light_file_load(const char *name, Owner *o, int *dirty) {
     char path[300], line[160];
     state_path(path, sizeof path, name);
     if (read_first_line(path, line, sizeof line)) return -1;
-    int v[7], n = sscanf(line, "%d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]);
+    int v[12], n = sscanf(line, "%d %d %d %d %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7],
+                          &v[8], &v[9], &v[10], &v[11]);
     if (n < 6) return -1;
     for (int i = 0; i < 3; i++) if (v[i] < 0 || v[i] > 65535) return -1;
     if (v[3] < 0 || v[3] > 255 || v[4] < 0 || v[4] > 255) return -1;
     o->valid = 1; o->r = v[0]; o->g = v[1]; o->b = v[2]; o->bright = v[3]; o->drive = v[4];
-    o->dim = n == 7 && (v[6] == 1 || v[6] == 2) ? v[6] : -1;
+    o->dim = n >= 7 && (v[6] == 1 || v[6] == 2) ? v[6] : -1;
+    memset(&o->low, 0, sizeof o->low);
+    if (n == 12 && v[9] >= 0 && v[9] <= 65535 && v[10] >= 0 && v[10] <= 65535 && v[11] >= 0 && v[11] <= 65535)
+        o->low = (Lower){ 1, v[7], v[8], v[9], v[10], v[11] };
     if (dirty) *dirty = v[5] != 0;
     return 0;
 }
@@ -378,7 +402,10 @@ static int light_file_load(const char *name, Owner *o, int *dirty) {
 static void light_file_write(const char *name, const Owner *o, int dirty, int publish) {
     char path[300], text[160], old[160];
     state_path(path, sizeof path, name);
-    snprintf(text, sizeof text, "%d %d %d %d %d %d %d\n", o->r, o->g, o->b, o->bright, o->drive, dirty ? 1 : 0, o->dim);
+    int l = snprintf(text, sizeof text, "%d %d %d %d %d %d %d", o->r, o->g, o->b, o->bright, o->drive, dirty ? 1 : 0, o->dim);
+    if (o->low.valid)
+        l += snprintf(text + l, sizeof text - l, " %d %d %d %d %d", o->low.colours, o->low.speed, o->low.r, o->low.g, o->low.b);
+    snprintf(text + l, sizeof text - l, "\n");
     if (!read_first_line(path, old, sizeof old) && !strncmp(old, text, strlen(text) - 1) && strlen(old) == strlen(text) - 1) return;
     if (write_atomic(path, text, 0644, 1)) { say("can't save the owner's colour (%s): %s", name, strerror(errno)); return; }
     if (publish && o->valid && !g_dry) {
@@ -401,10 +428,14 @@ void snapshot_base(void) {
     LampStatus s;
     if (have && dirty) {
         base = o;
+        if (!base.low.valid) lower_read(&base.low);     /* a copy without it: it was never ours */
         say("using the saved colour (rgb %d %d %d, level %d): the lamp may still show one of ours", o.r, o.g, o.b, o.bright);
     } else if (lamp_read(&s)) {
         owner_from(&s, &base);
         say("the owner's light read back: rgb %d %d %d, level %d, drive-mode colour %d", base.r, base.g, base.b, base.bright, base.drive);
+        if (lower_read(&base.low))
+            say("the owner's lower light: rgb %d %d %d, %s", base.low.r, base.low.g, base.low.b,
+                base.low.colours == 2 ? "a colour of its own" : "one colour for both");
         saved_write(&base, 0);
         shows_owner(&base);
     } else if (have) {
@@ -428,8 +459,9 @@ void take_over_lamp(int with_check) {
 }
 
 /* The drive-mode colour (config 9) hides custom colours while on: off while Ambient+ drives the lamp, except in Pulse
-   in the drive-mode colour, where the car picks the colour and only the brightness pulses. */
+   in the drive-mode colour, where the car picks the colour (on both lights) and only the brightness pulses. */
 void link_sync(void) {
+    if (pulse_drive_colour() && lower_is_ours()) lower_give_back(&base);
     if (g_dry || !C.override_drive_mode) return;
     int want = pulse_drive_colour() ? 2 : 1;
     int now = we_set_link ? (base.drive == 2 ? 1 : 2) : base.valid ? base.drive : 0;
@@ -440,24 +472,27 @@ void link_sync(void) {
                   : "drive-mode colour off while Ambient+ drives the lamp");
 }
 
-/* the order matters (seen on the car): the link off goes before the colour, on after it */
-void apply_light(const Owner *o) {
+/* the order matters (seen on the car): the link off goes before the colour, on after it. -1: the lower light couldn't be told */
+int apply_light(const Owner *o) {
     if (we_set_dim && o->dim > 0) light_config(8, o->dim, 1);
     we_set_dim = 0;
     music_dim_sent = -1;
     if (o->drive == 1) light_config(9, 1, 1);
-    light_rgb(o->r, o->g, o->b, 1);
+    upper_rgb(o->r, o->g, o->b, 1);
     light_config(5, o->bright, 1);
+    int r = lower_give_back(o);
     if (o->drive == 2) light_config(9, 2, 1);
     we_set_link = 0;
+    return r | lower_done(o);       /* last: a slow answer holds up nothing else */
 }
 
 void restore_base(void) {
     check_cancel();
     wait_pending();
     if (!base.valid) return;
-    apply_light(&base);
-    if (!g_dry) saved_write(&base, 0);
+    int r = apply_light(&base);
+    if (r) say("the lower light couldn't be told: it's put back the next time");
+    if (!g_dry) { saved_write(&base, r != 0); change_save(); }
     say("the owner's light is back: rgb %d %d %d, level %d, drive-mode colour %d", base.r, base.g, base.b, base.bright, base.drive);
 }
 
@@ -550,10 +585,16 @@ void original_restore(void) {
         o.drive == 2 ? "on" : "off");
 }
 
+/* a colour picked as the car's own: on both lights */
+static void own_colour(Owner *o, int r, int g, int b) {
+    o->r = r; o->g = g; o->b = b; o->drive = 1;
+    if (o->low.valid) { o->low.r = r; o->low.g = g; o->low.b = b; }
+}
+
 static void original_set_colour(int r, int g, int b) {
     Owner o;
     if (g_dry || light_file_load("original_light", &o, NULL)) return;
-    o.r = r; o.g = g; o.b = b; o.drive = 1;
+    own_colour(&o, r, g, b);
     light_file_write("original_light", &o, 0, 0);
 }
 
@@ -567,7 +608,7 @@ static void base_when_idle(void) {
 
 /* Pulse can change the car's own settings, as its Settings page would (seen on the car, 2026-11-08) */
 void pulse_car_apply(int active) {
-    if (!C.enabled) { pulse_applied = -1; return; }
+    if (!C.enabled || mode_waits()) { pulse_applied = -1; return; }
     int pulse = !strcmp(C.mode, "pulse");
     if (pulse && C.pulse_color == -2 && !g_dry) {           /* the drive-mode colour: on now, and it stays on */
         if (pulse_applied == -2) return;
@@ -594,7 +635,7 @@ void pulse_car_apply(int active) {
         } else if (!active) {
             base_when_idle();
             light_config(9, 1, 1);
-            if (base.valid) { light_rgb(base.r, base.g, base.b, 1); base.drive = 1; saved_write(&base, 0); }   /* a colour must follow */
+            if (base.valid) { light_own_colour(); base.drive = 1; saved_write(&base, 0); }   /* a colour must follow */
             base.valid = 0;
         }
         pulse_applied = -3;
@@ -607,18 +648,19 @@ void pulse_car_apply(int active) {
     int r = WR[i], g = WG[i], b = WB[i];
     if (active && base.valid) {
         light_config(9, 1, 1);
-        base.r = r; base.g = g; base.b = b; base.drive = 1; we_set_link = 0;
+        own_colour(&base, r, g, b); we_set_link = 0;
         saved_write(&base, 1);
     } else if (!active) {
         Owner o;
         int dirty = 1, have = !saved_load(&o, &dirty) && !dirty;
         if (!have || o.drive != 1) light_config(9, 1, 1);
-        light_rgb(r, g, b, 1);
+        upper_rgb(r, g, b, 1);
         if (have) base = o;
         else snapshot_base();
         if (base.valid) {
             if (base.drive == 2) say("Pulse: the drive-mode colour went off, as the car's settings do for a picked colour");
-            base.r = r; base.g = g; base.b = b; base.drive = 1;
+            own_colour(&base, r, g, b);
+            lower_give_back(&base);
             saved_write(&base, 0);
         }
         base.valid = 0;
@@ -686,18 +728,30 @@ void boot_restore(void) {
     int dirty = 0;
     if (saved_load(&o, &dirty) || !dirty) { snapshot_base(); base.valid = 0; return; }
     base = o;
+    int upper = 0, only_lower = 0;
     say("the last run didn't finish: putting the saved colour back (rgb %d %d %d, level %d)", o.r, o.g, o.b, o.bright);
     for (int i = 0; i < 20 && !stop_flag; i++) {
         for (int w = 0; i && w < P.boot_retry_ms && !stop_flag; w += 100) sleep_ms(100);
         if (stop_flag) break;
         we_set_dim = o.dim > 0;
-        apply_light(&base);
+        int told = !apply_light(&base);
         LampStatus s;
+        Lower l;
         if (lamp_read(&s)) {
             int ok = base.drive == 2 ? s.v[8] == 2
                                      : s.v[0] * 256 + s.v[1] == base.r && s.v[2] * 256 + s.v[3] == base.g && s.v[4] * 256 + s.v[5] == base.b;
+            upper |= ok;
+            if (ok && base.low.valid) ok = told && lower_read(&l);      /* its service can be up later than the light's */
             if (ok) { saved_write(&base, 0); say("the saved colour is back on the lamp"); base.valid = 0; return; }
+            if (upper && ++only_lower >= 5) break;
         }
+    }
+    if (upper && !stop_flag) {      /* only the lower light didn't answer: the car may not have it any more */
+        base.low.valid = 0;
+        saved_write(&base, 0);
+        base.valid = 0;
+        say("the saved colour is back on the lamp; the lower light didn't answer");
+        return;
     }
     say("the lamp didn't confirm the saved colour: it's put back again next time Ambient+ lets go of the lamp");
     base.valid = 0;
@@ -713,8 +767,84 @@ int rate_ok(long long t, int beat) {
     int used = 0;
     for (int i = 0; i < RATE_RING; i++) if (rate_ring[i] && t - rate_ring[i] < 1000 && t >= rate_ring[i]) used++;
     int room = C.max_changes_per_s - (beat ? 0 : (C.max_changes_per_s > 4 ? BEAT_RESERVE : 0));
-    return used < room;
+    return used < room && change_ok(!beat && paced());
 }
 
 void rate_note(long long t) { rate_ring[rate_pos] = t ? t : 1; rate_pos = (rate_pos + 1) % RATE_RING; }
 void rate_reset(void) { memset(rate_ring, 0, sizeof rate_ring); rate_pos = 0; }
+
+/* ---------- how many changes altogether ----------
+   The car may save every change of its light to memory that wears out. So unless the owner has turned fast light changes
+   on, no hour gets more than 120: there are 60 to hand, and one more comes each minute. With them on it's C.fast_rate a
+   second, with two seconds' worth to hand. Every command counts, the lower light's and the car's own settings too. Giving
+   the owner's light back is never held up; it only counts. */
+#define CALM_ROOM 60
+#define CALM_MS 60000
+#define TAKE_ROOM 12            /* taking the lamp over and giving it back again */
+#define TOLD_MS 3000            /* the app is told of a change that had to wait for this long */
+static struct { double room; long long at; int known; } pace[2];        /* calm, fast */
+static double short_of;         /* the room the last refused change needed */
+static long long short_at;
+
+static long long pace_clock(void) { return g_dry ? dry_t : now_ms(); }
+
+double change_room(void) {
+    int f = C.fast_changes;
+    double full = f ? 2.0 * C.fast_rate : CALM_ROOM;
+    long long now = pace_clock();
+    if (!pace[f].known) { pace[f].known = 1; pace[f].room = full; }
+    else if (now > pace[f].at) pace[f].room += (double)(now - pace[f].at) / (f ? 1000.0 / C.fast_rate : CALM_MS);
+    pace[f].at = now;
+    if (pace[f].room > full) pace[f].room = full;
+    return pace[f].room;
+}
+
+static int room_for(double n) {
+    if (change_room() >= n - 1e-6) return 1;
+    short_of = n;
+    short_at = pace_clock();
+    return 0;
+}
+
+/* spare: this many must be left for something that matters more */
+int change_ok(int spare) { return room_for(1 + spare); }
+int take_ok(void) { return C.fast_changes || room_for(TAKE_ROOM); }
+
+void change_note(void) {
+    int f = C.fast_changes;
+    stats.sent++;
+    change_room();
+    pace[f].room -= 1;
+    if (pace[f].room < (f ? 0 : -CALM_ROOM)) pace[f].room = f ? 0 : -CALM_ROOM;
+}
+
+/* for the app: seconds until the change that is waiting can go out, 0 for none */
+int change_wait(void) {
+    if (C.fast_changes || !short_at || pace_clock() - short_at > TOLD_MS) return 0;
+    double lack = short_of - change_room();
+    return lack > 0 ? (int)ceil(lack * CALM_MS / 1000) : 0;
+}
+
+/* a restart of the head unit doesn't start the hour again. A clock that isn't set yet gives nothing; there is always room
+   to take the lamp over once */
+void change_load(void) {
+    char path[300], line[60];
+    int room;
+    long long when;
+    state_path(path, sizeof path, "changes");
+    pace[0].room = CALM_ROOM;
+    pace[0].at = now_ms();
+    pace[0].known = 1;
+    if (read_first_line(path, line, sizeof line) || sscanf(line, "%d %lld", &room, &when) != 2) return;
+    double since = difftime(time(NULL), (time_t)when);
+    double r = room + (since > 0 ? since * 1000 / CALM_MS : 0);
+    pace[0].room = r < TAKE_ROOM ? TAKE_ROOM : r > CALM_ROOM ? CALM_ROOM : r;
+}
+
+void change_save(void) {
+    char path[300], line[60];
+    if (g_dry || in_child || C.fast_changes) return;
+    state_path(path, sizeof path, "changes");
+    snprintf(line, sizeof line, "%d %lld\n", (int)floor(change_room()), (long long)time(NULL));
+    write_atomic(path, line, 0644, 0);
+}

@@ -314,6 +314,7 @@ say "hooks.jar: $(printf '%s\n' "$CLASSES" | grep -c .) classes, all in ambientp
 
 say "== synthetic song"
 [ -f build/song.raw ] || python3 test/make_test_audio.py build/song.raw
+export AP_FAST=25   # what is heard, and when the light answers, without the pacing of fast light changes (rate_test.py has that)
 say "beats: $(build/ambientd-host --analyze build/song.raw | grep -c BEAT) (expected about 24)"
 for d in test/presets/*/; do
     say "$(basename "$d"): $(build/ambientd-host --analyze build/song.raw "$d" | grep -c DRY) lamp commands"
@@ -331,13 +332,12 @@ build/test_players
 bash test/art_cli_test.sh build/ambientd-host build/song.raw
 bash test/discovery_readonly_test.sh
 
-say "== lamp command rate"
-python3 test/rate_test.py build/ambientd-host build/song.raw
-
 say "== Auto"
 cc -O1 -Wall -Wextra -o build/test_auto test/test_auto.c -lm
 build/test_auto
 [ -f build/songs/talk.json ] || python3 test/make_songs.py build/songs
+say "== lamp command rate, and fast light changes off and on"
+python3 test/rate_test.py build/ambientd-host build/song.raw build/songs
 python3 test/auto_eval.py build/ambientd-host build/songs --check | sed -n '/^talk (share/,$p'
 
 say "== Night Drive"

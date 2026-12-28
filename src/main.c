@@ -141,6 +141,7 @@ static int analyze(const char *song, const char *dir, const char *cover) {
 static int only_live_changes(const Config *old) {
     Config x = *old;
     x.players_art = C.players_art;
+    x.fast_changes = C.fast_changes; x.fast_rate = C.fast_rate; x.idle_seconds = C.idle_seconds;
     x.auto_lead_ms = C.auto_lead_ms; x.auto_intensity = C.auto_intensity; x.auto_drive_calm = C.auto_drive_calm;
     x.bright_min = C.bright_min; x.bright_max = C.bright_max; x.auto_swing = C.auto_swing;
     memcpy(x.lamp_test, C.lamp_test, sizeof x.lamp_test);
@@ -210,7 +211,7 @@ static void ear_start(int rate) {
 /* time to stop holding the light; Christmas's fairy lights and the timing test's flashes needn't wait as long */
 static int quiet_too_long(void) {
     long long wait = C.idle_seconds * 1000LL;
-    if (christmas() && wait > 3000) wait = 3000;
+    if (christmas() && C.fast_changes && wait > 3000) wait = 3000;
     if (timing_test()) wait = 1500;
     return now_ms() - sound_at >= wait;
 }
@@ -228,7 +229,7 @@ static int music_settings(int rate, int driving) {
     settings_load(dir_now());
     say("settings changed");
     settings_log();
-    if (!C.enabled || gauge_mode() || effect_mode()) return 1;
+    if (!C.enabled || mode_waits() || gauge_mode() || effect_mode()) return 1;
     if (!idle_show()) fairy_end();
     if (is_auto() && only_live_changes(&old)) {
         auto_live_update();
@@ -244,7 +245,7 @@ static int music_settings(int rate, int driving) {
         wait_pending();
         link_sync();
         if (C.pulse_color >= 0) light_rgb(WR[C.pulse_color], WG[C.pulse_color], WB[C.pulse_color], 1);
-        else if (C.pulse_color == -1 && base.valid) light_rgb(base.r, base.g, base.b, 1);
+        else if (C.pulse_color == -1) light_own_colour();
     }
     return 0;
 }
@@ -347,6 +348,7 @@ static void session(cap_t *cap, int rate, int *driving) {
                 if (fairy) effect_step(now_ms(), &fairy);
                 continue;
             }
+            if (!*driving && !fairy && !take_ok()) continue;
             if (!*driving) {
                 if (fairy) {
                     fairy = 0;
@@ -423,11 +425,13 @@ static int service(const char *app, const char *fallback) {
     if (stop_flag || one_copy() || rest_first()) { say("stopped while standing by"); return 0; }
     meter_open();
     helper_keep(8000);
+    change_load();
     boot_restore();
     int enabled_seen = -1;      /* -1: the light from before Ambient+ is still to be recorded */
     if (!other_lamp_mod()) { if (C.enabled) original_record(); else original_restore(); enabled_seen = C.enabled; }
     trip_scale = setting_int(dir_now(), "trip_scale", 185, 10, 1000);
     trip_load();
+    pedal_load();
     energy_start();
     int driving = 0;
     char kind[16] = "", gauge_key[40] = "";
@@ -458,30 +462,34 @@ static int service(const char *app, const char *fallback) {
         art_poll();
         if (!C.enabled || !idle_show()) fairy_end();    /* a session can have read the change itself */
         int timed = gauge_mode() || effect_mode();
-        if (driving && (!C.enabled || (held ? timed : !timed))) { restore_base(); driving = 0; }    /* another kind of mode, or off */
+        /* off, or a mode that only follows music. To an effect or a gauge the lamp passes straight on: giving the owner's
+           light back and taking it again in between is 8 commands or more, and shows */
+        if (driving && (!C.enabled || mode_waits() || (!held && !timed))) { restore_base(); driving = 0; }
         if (C.enabled != enabled_seen) {
             if (C.enabled) original_record();
             else original_restore();
             enabled_seen = C.enabled;
         }
         if (!C.enabled) { loopback(0, "switched off in the settings"); nap(500); continue; }
+        if (mode_waits()) { loopback(0, "this mode needs fast light changes, which are off"); nap(500); continue; }
         if (effect_mode()) {
             loopback(0, NULL);
-            if (!strcmp(kind, "gauge")) { gauge_forget(); gauge_key[0] = 0; if (driving) { restore_base(); driving = 0; } }
+            if (strcmp(kind, "effect")) { gauge_forget(); gauge_key[0] = 0; effect_forget(); if (driving) link_sync(); }
             strcpy(kind, "effect");
             nap(effect_step(now_ms(), &driving));
             continue;
         }
         if (gauge_mode()) {
             loopback(0, NULL);
-            if (!strcmp(kind, "effect") && driving) { restore_base(); driving = 0; }
-            strcpy(kind, "gauge");
-            effect_forget();
             char k[40];
             snprintf(k, sizeof k, "%s %s", C.mode, C.eff_source);
-            if (strcmp(k, gauge_key)) { gauge_forget(); snprintf(gauge_key, sizeof gauge_key, "%s", k); }
+            if (strcmp(kind, "gauge") && driving) gauge_take();
+            else if (strcmp(k, gauge_key)) gauge_forget();
+            snprintf(gauge_key, sizeof gauge_key, "%s", k);
+            strcpy(kind, "gauge");
+            effect_forget();
             trip_scale = setting_int(dir_now(), "trip_scale", 185, 10, 1000);
-            int ms = !strcmp(C.mode, "speed") ? 500 : !strcmp(C.mode, "power") ? energy_tick() : 1000;
+            int ms = !strcmp(C.mode, "speed") ? 500 : !strcmp(C.mode, "power") ? energy_tick() : !strcmp(C.mode, "pedal") ? PEDAL_TICK_MS : 1000;
             long long turn = now_ms() + 250;
             do { gauge_step(&driving); nap(ms); } while (now_ms() < turn && !stop_flag);
             continue;
@@ -504,7 +512,7 @@ static int service(const char *app, const char *fallback) {
         }
         int rate = music_rate(C.card, C.device);
         if (driving && !rate && idle_show()) music_over(&driving, "the music stopped");
-        else if (driving && !rate && voice_on_link(C.card, C.device)) music_over(&driving, "Siri or a call");
+        else if (driving && !rate && C.fast_changes && voice_on_link(C.card, C.device)) music_over(&driving, "Siri or a call");
         else if (driving && quiet_too_long()) music_over(&driving, "no music");
         if (!rate) {
             if (driving) hold_step();
@@ -538,6 +546,7 @@ static int service(const char *app, const char *fallback) {
     if (driving) restore_base();
     fairy_end();
     original_restore();
+    change_save();
     loopback(0, NULL);
     return 0;
 }
@@ -610,15 +619,17 @@ static int give_back(void) {
     int n = list_daemons(all, 32), k = 0;
     for (int i = 0; i < n; i++) if (same_binary(all[i])) ours[k++] = all[i];
     stop_pids(ours, k);
-    helper_stop(1);     /* straight through service call */
     Owner o;
-    int dirty = 0;
-    if (!saved_load(&o, &dirty) && dirty) {
+    int dirty = 0, have = !saved_load(&o, &dirty);
+    if (have && o.low.valid) helper_keep(8000);     /* only the helper can find the lower light */
+    else helper_stop(1);                            /* straight through service call */
+    if (have && dirty) {
         base = o;
         we_set_dim = o.dim > 0;
         restore_base();
     }
     original_restore();
+    helper_stop(1);
     if (!other_lamp_mod()) loopback_set(C.card, C.loopback_control, 0);     /* else that one may be listening */
     guard_clear();
     guard_tell(NULL);

@@ -7,9 +7,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The three gauges (Speed, Power, Efficiency): one reading from the car between a low and a high value, each end with
- * a colour (Power has a third, at zero). Values are stored as whole numbers: mph or km/h, kW, and tenths of mi/kWh or
- * km/kWh. Colours are picked as the daemon picks them, so the page shows what the lamp will.
+ * The four gauges (Speed, Power, Pedal, Efficiency): one reading from the car between a low and a high value, each end
+ * with a colour (Power has a third, at zero). Values are stored as whole numbers: mph or km/h, kW, percent, and tenths of
+ * mi/kWh or km/kWh. Colours are picked as the daemon picks them, so the page shows what the lamp will.
  */
 final class Dial {
     final String mode, lowKey, highKey, unitKey, rangeTitle;
@@ -23,6 +23,9 @@ final class Dial {
     static final Dial POWER = new Dial("power", "power_low", -50, "power_high", 150, -150, 350, 10, 1, null,
             "Power range", new String[] {"power_color_low", "power_color_zero", "power_color_high"},
             new int[] {0, 44, 22}, new String[] {"Regen", "Zero", "Full power"});
+    static final Dial PEDAL = new Dial("pedal", "pedal_low", 0, "pedal_high", 60, 0, 100, 5, 1, null,
+            "Pedal range", new String[] {"pedal_color_low", "pedal_color_high"}, new int[] {44, 22},
+            new String[] {"Foot off", "Pressed"});
     static final Dial EFFICIENCY = new Dial("efficiency", "eff_low", 20, "eff_high", 45, 0, 100, 1, 10, "eff_unit",
             "Efficiency range", new String[] {"eff_color_low", "eff_color_high"}, new int[] {22, 44},
             new String[] {"Low efficiency", "High efficiency"});
@@ -49,6 +52,7 @@ final class Dial {
     static Dial of(String mode) {
         if ("speed".equals(mode)) return SPEED;
         if ("power".equals(mode)) return POWER;
+        if ("pedal".equals(mode)) return PEDAL;
         if ("efficiency".equals(mode)) return EFFICIENCY;
         return null;
     }
@@ -60,8 +64,14 @@ final class Dial {
 
     String unit(boolean km) {
         if (this == POWER) return "kW";
+        if (this == PEDAL) return "%";
         if (this == SPEED) return km ? "km/h" : "mph";
         return km ? "km/kWh" : "mi/kWh";
+    }
+
+    /** a value with its unit: "42 mph", "23%" */
+    String with(String value, boolean km) {
+        return value + (this == PEDAL ? "" : " ") + unit(km);
     }
 
     /** a stored value as shown: tenths as a decimal */
@@ -74,15 +84,25 @@ final class Dial {
 
     int high(Map<String, String> cfg) { return Store.num(cfg.get(highKey), highDefault); }
 
+    /** Speed: how far over the car's speed limit the high colour comes, in the shown unit; -1 when the range alone counts */
+    int over(Map<String, String> cfg, boolean km) {
+        int v = this == SPEED ? Store.num(cfg.get("speed_limit"), -1) : -1;
+        return v < 0 ? -1 : km ? 2 * v : v;
+    }
+
     int[] colours(Map<String, String> cfg) {
         int[] c = new int[colourKeys.length];
         for (int i = 0; i < c.length; i++) c[i] = Math.max(0, Math.min(63, Store.num(cfg.get(colourKeys[i]), colourDefaults[i])));
         return c;
     }
 
+    /** Speed's colours come in four steps, each for a quarter of the range, while fast light changes are off (speed_light_index) */
+    static boolean steps;
+
     /** the wheel index at x (0 at the low value, 1 at the high one) */
     int colourAt(double x, int low, int high, int[] colours) {
         x = Math.max(0, Math.min(1, x));
+        if (this == SPEED && steps) x = Math.min(3, Math.floor(x * 4)) / 3;
         if (this != POWER) return walk(colours[0], colours[1], x);
         double v = low + (high - low) * x, zero = Math.max(low, Math.min(high, 0));
         if (v <= zero) return walk(colours[0], colours[1], zero == low ? 1 : (v - low) / (zero - low));

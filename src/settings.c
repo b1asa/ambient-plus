@@ -184,10 +184,13 @@ int wheel_next(int i, int step) {
 /* ---------- modes ---------- */
 static int mode_is(const char *m) { return !strcmp(C.mode, m); }
 int effect_mode(void) { return mode_is("solid") || mode_is("alternate") || mode_is("breathe") || mode_is("rainbow"); }
-int gauge_mode(void) { return mode_is("speed") || mode_is("power") || mode_is("efficiency"); }
+int gauge_mode(void) { return mode_is("speed") || mode_is("power") || mode_is("pedal") || mode_is("efficiency"); }
 int christmas(void) { return mode_is("christmas"); }
 int is_auto(void) { return mode_is("auto") || mode_is("nightdrive") || christmas(); }     /* Auto's engine plays the light */
 int night_drive(void) { return mode_is("nightdrive"); }
+int mode_waits(void) { return !C.fast_changes && !is_auto() && !mode_is("solid") && !mode_is("speed") && !mode_is("efficiency"); }
+#define PACED 4                 /* changes a second: with more there's room for a pulse on every beat */
+int paced(void) { return C.fast_changes && C.fast_rate <= PACED; }
 int pulse_drive_colour(void) { return mode_is("pulse") && C.pulse_color == -2; }
 
 /* the app's timing test, on until the time it asked for, and never for more than 10 minutes */
@@ -202,6 +205,7 @@ const char *intensity_name(int i) {
 }
 
 /* ---------- load ---------- */
+#define CALM_IDLE_S 60          /* a pause shorter than this keeps the light: giving it back and taking it again is 8 commands or more */
 static int test_ran;    /* the settings in use were read while the timing test ran: read again when it ends */
 
 void settings_load(const char *dir) {
@@ -216,16 +220,24 @@ void settings_load(const char *dir) {
     get_text("mode", C.mode, sizeof C.mode, alt ? "spectrum" : "beat");
     C.min_interval_ms = get_int("min_interval_ms", 100, 50, 5000);
     C.max_changes_per_s = get_int("max_changes_per_s", 10, 1, 25);
+    C.fast_changes = get_int("fast_changes", 0, -1000000, 1000000) == 1;
+    C.fast_rate = get_int("fast_rate", 2, 1, 25);
+    if (g_dry && getenv("AP_FAST")) { C.fast_changes = 1; C.fast_rate = clampi(atoi(getenv("AP_FAST")), 1, 25); }   /* the tests' */
     C.speed_low = get_int("speed_low", 0, 0, 300);
     C.speed_high = get_int("speed_high", 80, 0, 300);
     C.speed_color_low = get_int("speed_color_low", 44, 0, 63);
     C.speed_color_high = get_int("speed_color_high", 22, 0, 63);
+    C.speed_limit = get_int("speed_limit", -1, -1, 10);     /* the high end: speed_high (-1), or this far over the car's sign */
     get_text("speed_unit", C.speed_unit, sizeof C.speed_unit, "auto");
     C.power_low = get_int("power_low", -50, -300, 400);
     C.power_high = get_int("power_high", 150, -300, 400);
     C.power_color_low = get_int("power_color_low", 0, 0, 63);
     C.power_color_zero = get_int("power_color_zero", 44, 0, 63);
     C.power_color_high = get_int("power_color_high", 22, 0, 63);
+    C.pedal_low = get_int("pedal_low", 0, 0, 100);
+    C.pedal_high = get_int("pedal_high", 60, 0, 100);
+    C.pedal_color_low = get_int("pedal_color_low", 44, 0, 63);
+    C.pedal_color_high = get_int("pedal_color_high", 22, 0, 63);
     C.eff_low = get_int("eff_low", 20, 0, 200);
     C.eff_high = get_int("eff_high", 45, 0, 200);
     C.eff_color_low = get_int("eff_color_low", 22, 0, 63);
@@ -258,7 +270,7 @@ void settings_load(const char *dir) {
     C.players_art = get_int("players_art", 0, -1000000, 1000000) == 1;    /* on NEMESIS; HMG-API keeps its own */
     get_text("lamp_test", s, sizeof s, "off");
     long long until = 0;
-    if (!strncmp(s, "timing ", 7) && (until = atoll(s + 7)) > 0) { snprintf(C.lamp_test, sizeof C.lamp_test, "%s", s); C.test_until = until; }
+    if (C.fast_changes && !strncmp(s, "timing ", 7) && (until = atoll(s + 7)) > 0) { snprintf(C.lamp_test, sizeof C.lamp_test, "%s", s); C.test_until = until; }
     test_ran = timing_test();
     if (test_ran && !is_auto()) snprintf(C.mode, sizeof C.mode, "auto");    /* the test shows Auto's beats, whatever the mode */
     C.art_max_colors = get_int("art_max_colors", 5, 1, ART_MAXC);
@@ -276,6 +288,7 @@ void settings_load(const char *dir) {
     get_text("bands", C.bands_text, sizeof C.bands_text, alt ? ALT_BANDS : FACTORY_BANDS);
     C.silence_db = get_int("silence_db", alt ? -70 : -55, -90, -10);
     C.idle_seconds = get_int("idle_seconds", 10, 1, 60);
+    if (!C.fast_changes) C.idle_seconds = CALM_IDLE_S;
     C.override_drive_mode = get_int("override_drive_mode", 1, -1000000, 1000000) != 0;
     C.card = get_int("card", 0, -1000000, 1000000);
     C.device = get_int("device", 2, -1000000, 1000000);
@@ -291,7 +304,7 @@ void settings_load(const char *dir) {
         C.bright_min = C.bright_max = lv;
         C.flash_on_beat = 0;
     } else C.brightness_fixed = 0;
-    C.auto_swing = swing_of(C.bright_max, C.bright_min);
+    C.auto_swing = C.fast_changes ? swing_of(C.bright_max, C.bright_min) : AUTO_STEADY;
     if (is_auto()) C.bright_min = swing_low(C.bright_max, C.auto_swing);
     if (mode_is("auto")) C.art_colors = 1;
     if (effect_mode() || christmas()) C.art_colors = 0;
@@ -356,7 +369,8 @@ void settings_log(void) {
         C.min_beat_ms, C.flash_on_beat ? "on" : "off", C.flash_ms, C.beat_step, C.pulse_decay, C.switch_margin,
         C.band_smoothing_ms, C.bands_text, C.min_interval_ms, C.idle_seconds, C.silence_db,
         C.override_drive_mode ? "switched off while driven" : "left alone");
-    say("settings: no more than %d lamp commands a second with the music", C.max_changes_per_s);
+    if (C.fast_changes) say("settings: fast light changes on: %d a second, and never more than %d in one", C.fast_rate, C.max_changes_per_s);
+    else say("settings: fast light changes off: 120 an hour at most%s", mode_waits() ? "; this mode needs them, so the owner's light stays" : "");
     const char *su = speed_in_kmh() ? "km/h" : "mph", *eu = eff_in_km() ? "km" : "mi";
     if (night_drive())
         say("settings: Night Drive colour by speed, %d %s (#%d) to %d %s (#%d); brightness by the music",
@@ -377,9 +391,14 @@ void settings_log(void) {
     }
     if (!strcmp(C.mode, "speed"))
         say("settings: speed %d %s is #%d, %d %s is #%d", C.speed_low, su, C.speed_color_low, C.speed_high, su, C.speed_color_high);
+    if ((night_drive() || !strcmp(C.mode, "speed")) && C.speed_limit >= 0)
+        say("settings: where the car shows a speed limit, the high end is %d %s over it", speed_over(), su);
     if (!strcmp(C.mode, "power"))
         say("settings: power %d kW is #%d, 0 kW is #%d, %d kW is #%d", C.power_low, C.power_color_low, C.power_color_zero,
             C.power_high, C.power_color_high);
+    if (!strcmp(C.mode, "pedal"))
+        say("settings: pedal at %d%% is #%d, at %d%% #%d, calmer while driving %s", C.pedal_low, C.pedal_color_low, C.pedal_high,
+            C.pedal_color_high, C.auto_drive_calm ? "on" : "off");
     if (!strcmp(C.mode, "efficiency"))
         say("settings: efficiency (%s) %.1f %s/kWh is #%d, %.1f is #%d", C.eff_source, C.eff_low / 10.0, eu, C.eff_color_low,
             C.eff_high / 10.0, C.eff_color_high);

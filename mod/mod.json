@@ -4,7 +4,7 @@
   "hmgapi": ">=1.0.0",
   "authors": ["Ambient+ contributors"],
   "license": "GPL-3.0-or-later",
-  "description": "Ambient+ lights the car's ambient lighting from the music, from the driving, or from both. Music modes: Auto, the default, follows the beat, the bars and the sections of each song in the colors of the playing song's album art, and is calmer while driving unless the car is in Park; Frequencies, Pulse and Color Steps react to beats and to frequency bands. Driving modes color the light by speed, by motor power or by efficiency. Hybrid modes: Night Drive (color by speed, brightness by the music) and Drive Mode Pulse. The album art comes from CarPlay and Android Auto through hooks in the car's apps for them that only read (nothing in them is changed), and from the head unit's other players when they give Android their song's cover. No microphone is used. AM/FM and SiriusXM are not supported. While another lighting mod is installed, Ambient+ leaves the light alone. For Kia and Hyundai cars with a Gen5W navigation head unit and ambient lighting whose color can be chosen.",
+  "description": "Ambient+ lights the car's ambient lighting from the music, from the driving, or from both. Music modes: Auto, the default, changes with each song and its sections in the colors of the playing song's album art; Frequencies, Pulse and Color Steps react to beats and to frequency bands. Driving modes color the light by speed (on a range of your own, or up to the speed limit the car shows), by motor power, by the accelerator pedal or by efficiency. Hybrid modes: Night Drive (color by speed while music plays) and Drive Mode Pulse. The car may save each light change to memory that wears out over time; this isn't confirmed, and it's being tested. So the light changes at most 120 times an hour, and the modes that need more (Frequencies, Pulse, Color Steps, Power, Pedal, Drive Mode Pulse and the moving effects), and Auto's pulses on the beat, wait until Fast light changes is turned on in the app: then up to 2 changes a second. The album art comes from CarPlay and Android Auto through hooks in the car's apps for them that only read (nothing in them is changed), and from the head unit's other players when they give Android their song's cover. No microphone is used. AM/FM and SiriusXM are not supported. On cars with a separate lower door light, both lights show the same color. While another lighting mod is installed, Ambient+ leaves the light alone. For Kia and Hyundai cars with a Gen5W navigation head unit and ambient lighting whose color can be chosen.",
   "live": true,
   "apps": [
     {"package": "lightvibes.app", "apk": "app/AmbientPlus.apk"}
@@ -12,7 +12,7 @@
   "services": [
     {"name": "lights", "script": "lights.sh", "user": "root", "restart": true, "start": "android"}
   ],
-  "vehicle": {"read": ["speed", "gear.park"]},
+  "vehicle": {"read": ["speed", "gear.park", "pedal.accel"]},
   "hooks": {
     "jar": "hooks.jar",
     "entry": "ambientplus.hooks.AmbientPlusHooks",

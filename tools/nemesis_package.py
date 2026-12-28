@@ -4,7 +4,7 @@
    tools/nemesis_package.py <package folder> <out folder> <version> <HMG-API checkout>
 
 The folder's NEMESIS.data gets the version (in NEMESIS's form: tools/nemesis-version.py of the HMG-API checkout) and the
-tested cars (tools/sign.py), and is then checked: NEMESIS 1.17's own limits, every file it names is there, and none of
+cars it's for (tools/sign.py), and is then checked: NEMESIS 1.17's own limits, every file it names is there, and none of
 the sections or script lines that would change the head unit's own software.
 Out:
   ambient-plus-v<version>-nemesis-package.zip   the package
@@ -87,7 +87,7 @@ def main(argv):
         fail("no NEMESIS version for %s (%s)" % (version, e))
     path = os.path.join(folder, "NEMESIS.data")
     text = open(path).read()
-    for k, x in (("VERSION", number), ("OS", sign.TESTED_OS), ("MODELS", sign.TESTED_MODELS)):
+    for k, x in (("VERSION", number), ("OS", sign.FITS_OS), ("MODELS", sign.FITS_MODELS)):
         text = re.sub(r"(?m)^([^;\n]*)@%s@" % k, lambda m: m.group(1) + x, text)
     check(folder, text)
     with open(path, "w") as f:

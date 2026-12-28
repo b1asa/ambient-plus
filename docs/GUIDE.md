@@ -9,7 +9,8 @@ Installing and using Ambient+.
 ## What you need
 
 - A Kia or Hyundai with a **Gen5W navigation head unit**, and ambient lighting whose colour you can choose in the car's
-  settings. The NEMESIS package is only for the US Kia EV6 and Niro EV (2023), and Hyundai Ioniq 5 and Ioniq 6.
+  settings. The NEMESIS package is only for the Kia EV6 and Niro EV (2023), and Hyundai Ioniq 5 and
+  Ioniq 6, from the US or Canada, and the Ioniq 6 from Singapore.
 - **HMG-API** 1.0.0 or later (1.1.0 or later if you also have NEMESIS 1.17 or later), or **NEMESIS** 1.17.2 or later on its
   own. (NEMESIS 1.17.4 or later is better: it protects an update against a power cut and full storage.)
 - A USB drive formatted FAT32.
@@ -22,18 +23,18 @@ tell later that they came back.
 
 ### Through HMG-API, from USB
 
-1. Unzip `ambient-plus-v0.1.0-beta.2-hmgapi-usb.zip` onto the top level of the drive. Leave no other Ambient+ zip in its
+1. Unzip `ambient-plus-v0.1.1-hmgapi-usb.zip` onto the top level of the drive. Leave no other Ambient+ zip in its
    `HMGAPI/updates` folder.
 2. Turn **ADB over USB off**: while it's on, the USB port can't read the drive.
 3. Plug the drive in and install Ambient+ from HMG-API's updates page.
-4. Check what HMG-API says the mod uses: the readings `speed` and `gear.park`, and four points marked **observe** (read
-   only), two in the CarPlay app and two in the Android Auto app. One more isn't listed, because HMG-API has no name for
+4. Check what HMG-API says the mod uses: the readings `speed`, `gear.park` and `pedal.accel`, and four points marked
+   **observe** (read only), two in the CarPlay app and two in the Android Auto app. One more isn't listed, because HMG-API has no name for
    it: the Android Auto method that receives the song's cover.
 5. Apply, and restart the head unit when asked.
 
 ### Through NEMESIS, from USB
 
-1. Unzip `ambient-plus-v0.1.0-beta.2-nemesis-usb.zip` onto the top level of the drive.
+1. Unzip `ambient-plus-v0.1.1-nemesis-usb.zip` onto the top level of the drive.
 2. Plug the drive in and confirm the install. Leave the car on until NEMESIS Manager says it's done. No restart is needed.
 3. Open **NEMESIS Manager > My Packages > Ambient+ > Launch**.
 
@@ -53,7 +54,7 @@ NEMESIS, remove the old one first. Its settings and presets go with it, so take 
 2. While parked, run **Settings > Lamp check and report**. For about 15 seconds the light shows red, green and blue, then
    three brightness levels, and then **your own colour and brightness come back**. The app asks what you saw.
 3. Play a song over CarPlay. The light follows within a few seconds. Pause it, and your own light comes back after about
-   10 seconds.
+   a minute (10 seconds with [Fast light changes](#fast-light-changes) on).
 
 ## The app
 
@@ -71,29 +72,50 @@ NEMESIS, remove the old one first. Its settings and presets go with it, so take 
 you leave without saving, the app asks. A built-in preset can always be put back as shipped. Presets hold only a mode's
 lighting, never the switch or anything under Settings.
 
+## Fast light changes
+
+Your car may save every light change to memory that wears out over time. This isn't confirmed, and it's being tested. If it's
+true, the damage would be permanent. So Ambient+ starts calm, and lively lighting is your choice.
+
+| | Off (as installed) | On |
+|---|---|---|
+| **Most changes** | 120 an hour | 2 a second |
+| **Auto, Christmas** | A new colour with each song and its big moments; steady brightness | Pulses with the beat, new colours with the bars |
+| **Speed, Night Drive** | Four colour steps; steady brightness | Every colour; in Night Drive the music moves the brightness |
+| **Solid, Efficiency** | The same | The same |
+| **Every other mode** | Can be set up, but your own light stays on | Runs |
+
+To turn it on, press **Turn on** on a mode's page, or use the switch in **Settings**, while in Park. You can turn it off at any
+time.
+
+At the hourly limit the light keeps its colour, and the Now panel says when the next change can come. Turning Ambient+ off
+always gives your own light back at once.
+
 ## Modes
+
+Modes marked ⚡ need [Fast light changes](#fast-light-changes).
 
 ### Music modes
 
-**Auto** is the default, and needs no adjusting. It takes its colours from the album art and moves them with the beat.
+**Auto** is the default, and needs no adjusting. It takes its colours from the album art and changes them with the song.
 Black-and-white covers light mostly white, with one or two colours that suit them. With no cover, it uses your own
 ambient colour and colours that go with it. Podcasts and talk radio keep one steady colour.
 
 | Auto's setting | What it does |
 |---|---|
-| **Music response** | **Subtle:** gentle pulses, a new colour every two bars or so. **Balanced:** a pulse on every beat, a new colour every bar. **Expressive:** the strongest pulses, a new colour every other beat |
 | **Brightness** | The brightest it goes, 1 to 10 |
-| **Brightness changes** | How far it dims between beats: **Steady** (not at all), **Small**, **Medium** or **Large** |
+| **Music response** ⚡ | **Subtle:** gentle pulses, a new colour every two bars or so. **Balanced:** pulses on the bar's strong beats, a new colour every bar. **Expressive:** a new colour every other beat or so, and strong pulses where there's room |
+| **Brightness changes** ⚡ | How far it dims between beats: **Steady** (not at all), **Small**, **Medium** or **Large** |
 
-**Frequencies** gives bass, mids and highs a colour each, and the loudest lights the cabin. You choose the number of
+**Frequencies** ⚡ gives bass, mids and highs a colour each, and the loudest lights the cabin. You choose the number of
 bands, their colours and their ranges.
 
-**Pulse** brightens one colour on every beat. **Set as ambient light color** also makes it the car's own ambient colour.
+**Pulse** ⚡ brightens one colour on the beat. **Set as ambient light color** also makes it the car's own ambient colour.
 
-**Color Steps** moves around the colour wheel on every beat. **Color step** sets how far.
+**Color Steps** ⚡ moves around the colour wheel on the beat. **Color step** sets how far.
 
-**Christmas** works like Auto, in red, green, gold and warm white. When nothing plays, fairy lights glow instead of your
-own light. It's in the app from 1 December to 6 January. The rest of the year, tap the name **Ambient+** (top left) five
+**Christmas** works like Auto, in red, green, gold and warm white. When nothing plays, its colours take turns instead of
+your own light coming back. It's in the app from 1 December to 6 January. The rest of the year, tap the name **Ambient+** (top left) five
 times to show it, and five more to hide it.
 
 Frequencies, Pulse and Color Steps can use the **Album colors** too. Their presets are already tuned. If one doesn't suit
@@ -102,14 +124,19 @@ never lights.
 
 ### Driving modes
 
-**Speed**, **Power** and **Efficiency** colour the light from the car, with no music needed. Power and Efficiency are for
-electric cars. Set the **Colors** at each end, the **Range** they cover, the **Brightness**, and **Dimmed in Dark** (dimmer
-when the headlights are on). The graph shows the current drive in the light's colours.
+**Speed**, **Power**, **Pedal** and **Efficiency** colour the light from the car, with no music needed. Power and Efficiency
+are for electric cars. Power and Pedal need ⚡. **Pedal** changes as you press the accelerator, and fades back as you ease off. Set the **Colors** at
+each end, the **Range** they cover, the **Brightness**, and **Dimmed in Dark** (dimmer when the headlights are on). The graph
+shows the current drive in the light's colours.
+
+In Speed and Night Drive, **Speed limit** stretches the colours to the limit your car shows on its cluster: the high colour comes
+at the limit, or 5 or 10 mph (10 or 20 km/h) over it. While the car shows no limit, your own range counts. The car's sign can be
+late or wrong, so drive by the signs on the road.
 
 ### Hybrid modes
 
-- **Night Drive:** speed picks the colour (0 to 80 mph unless you change it), and the music moves the brightness.
-- **Drive Mode Pulse:** the car's drive-mode colour, brighter on every beat.
+- **Night Drive:** speed picks the colour (0 to 80 mph unless you change it) while music plays.
+- **Drive Mode Pulse** ⚡: the car's drive-mode colour, brighter on the beat.
 
 ### Effects
 
@@ -118,26 +145,28 @@ Effects need neither music nor the car's data. Each has a Brightness setting.
 | Effect | Settings |
 |---|---|
 | **Solid** | One colour |
-| **Alternate** | Two colours; each stays 1.2, 3 or 6 seconds |
-| **Breathe** | One or two colours; a breath every 2.5, 5 or 8 seconds; how far each one dims |
-| **Rainbow** | Through every colour in 20, 45 or 90 seconds |
+| **Alternate** ⚡ | Two colours; each stays 1.2, 3 or 6 seconds |
+| **Breathe** ⚡ | One or two colours; a breath every 2.5, 5 or 8 seconds; how far each one dims |
+| **Rainbow** ⚡ | Through the colours in 20, 45 or 90 seconds |
 
 ## Settings
 
-- **Light timing** lines the light up with the sound, from 100 ms later to 200 ms earlier. Play a steady click track
+- **Fast light changes** (off by default): [see above](#fast-light-changes).
+- **Light timing** ⚡ lines the light up with the sound, from 100 ms later to 200 ms earlier. Play a steady click track
   (search "metronome 120 BPM"), press **Start the test**, wait 15 seconds, and move the slider until flash and click land
   together: right if the flash comes late, left if it's early. To be precise, find where it looks wrong on each side, and
   set the slider halfway between.
-- **Calmer while driving** (on by default) softens Auto, Night Drive, Christmas and the effects whenever the car isn't in
-  Park.
+- **Calmer while driving** ⚡ (on by default) softens Auto, Night Drive, Christmas, Pedal and the effects whenever the car
+  isn't in Park.
 - **Highlight color** is the app's own accent colour. **Match light** follows the light.
 - **Lamp check and report** tests the light and [makes a report](#reporting-a-problem).
 - **Album art from other players** (here on NEMESIS only, off by default): see below.
 
 ## Music and album art
 
-Ambient+ is built to follow **CarPlay** (wired or wireless), Android Auto, USB, Bluetooth and apps on the head unit. AM/FM and SiriusXM aren't supported. During Siri and calls your own light comes back (in
-Christmas, the fairy lights).
+Ambient+ is built to follow **CarPlay** (wired or wireless), Android Auto, USB, Bluetooth and apps on the head unit. AM/FM and SiriusXM aren't supported. During Siri and short calls the light keeps its
+colour; after a minute your own light comes back. With Fast light changes on, it comes back at once (in Christmas, the
+fairy lights).
 
 Only the cover picture is used: no song titles, artists or phone names.
 
@@ -160,6 +189,7 @@ Auto** and **Album art from other players**.
 
 | What you see | What to do |
 |---|---|
+| **The light stays the same** | It may be calm on purpose: see [Fast light changes](#fast-light-changes). On ⚡ modes your own light stays on until you turn it on |
 | **The light doesn't follow the music** | Check that the switch is on, Music is marked **In use**, there's no red message, and the music plays over CarPlay |
 | **No album colours** | On wireless CarPlay, check the setting or package [above](#music-and-album-art). If it's right, [report it](#reporting-a-problem) |
 | **"Another lighting mod is installed"** | Remove the other mod. Ambient+ leaves the light alone until then |
@@ -178,5 +208,6 @@ Auto** and **Album art from other players**.
 Please post one even if everything works.
 
 **Issues are public.** The report holds the head unit's software version, your mods or packages and their versions, the
-light test's results and your own light colour, the car's speed, Park and motor readings, which sound outputs were playing,
+light test's results and your own light colour, the car's speed, speed limit, Park, pedal and motor readings, which sound outputs
+were playing,
 your Ambient+ settings, and recent log lines from Ambient+ and HMG-API, with the app's last crash if there was one.

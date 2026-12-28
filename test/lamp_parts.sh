@@ -5,7 +5,7 @@
 set -u
 BIN=$1
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/ap-parts.XXXXXX"); trap 'rm -rf "$OUT"' EXIT
-PARTS=("logic" "songs auto" "songs beat" "timing beat" "timing auto" "timing rainbow")
+PARTS=("logic" "songs auto" "songs beat" "timing beat" "timing auto" "timing rainbow" "fast changes")
 PIDS=()
 for i in "${!PARTS[@]}"; do
     # shellcheck disable=SC2086

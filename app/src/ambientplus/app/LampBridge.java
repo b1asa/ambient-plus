@@ -14,6 +14,8 @@ import java.io.PrintStream;
  *   rgb R G B   colour (transaction 78: three 2-byte arrays, high byte first)
  *   cfg M D     lamp mode and its data (transaction 77: two ints)
  *   req         ask the lamp for its state (transaction 76; the reply shows in logcat)
+ *   low R G B, lowcolours N, lowspeed N, low?   the lower light of cars with two (LowerLight). "low?" is answered with a
+ *               line "lower ...", before the "ok"
  * A line ending in "sync" is answered "ok" once handled, whatever happened. "ready" is printed at the start.
  * Arguments: the light service's name (default com.hkmc.micom.system); then "ask", to answer questions about the car as
  * well (CarReadings).
@@ -22,6 +24,7 @@ public final class LampBridge {
     private static final String TOKEN = "com.hkmc.micom.ISystemService";
     private static String serviceName = "com.hkmc.micom.system";
     private static IBinder lamp;
+    private static LowerLight lower;
 
     private LampBridge() { }
 
@@ -38,15 +41,25 @@ public final class LampBridge {
             if (trimmed.isEmpty()) continue;
             String[] w = trimmed.split("\\s+");
             try {
-                send(w);
+                if (w[0].startsWith("low")) low(w, out);
+                else send(w);
             } catch (Exception e) {
-                lamp = null;              // looked up again before the next command
+                if (!w[0].startsWith("low")) lamp = null;      // looked up again before the next command
             }
             if (w[w.length - 1].equals("sync")) {
                 out.println("ok");
                 out.flush();
             }
         }
+    }
+
+    private static void low(String[] w, PrintStream out) {
+        if (lower == null) {
+            lower = new LowerLight();
+            lower.start();
+        }
+        if (w[0].equals("low?")) out.println("lower " + lower.answer());
+        else lower.take(w, w[w.length - 1].equals("sync"));
     }
 
     /** on a thread of its own; the lamp goes on without it if it fails */

@@ -111,7 +111,7 @@ final class Store {
     /** this car's and its owner's own settings: no preset writes, reads or removes them */
     static boolean carSetting(String key) {
         return key.equals("auto_lead_ms") || key.equals("auto_intensity") || key.equals("auto_drive_calm")
-                || key.equals("lamp_test") || key.equals("players_art");
+                || key.equals("lamp_test") || key.equals("players_art") || key.equals("fast_changes") || key.equals("fast_rate");
     }
 
     private static boolean outsidePresets(String key) {

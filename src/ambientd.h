@@ -5,11 +5,12 @@
  *   util.c      clock, the log, files, child programs
  *   settings.c  the settings folder, the colour wheels, the summary in the log
  *   lamp.c      commands to the lamp, the owner's own light (saved, checked, put back), the rate guard
+ *   lower.c     the lower light of cars that have two
  *   capture_*.c the loopback switch and the capture device (tinyalsa on the car, stand-ins on the Mac)
  *   analysis.c  FFT, beats, spectrum bands, loudness
  *   art.c       album artwork colours (decoded in a sandboxed child, artimg.c)
  *   players.c   the helper that brings the cover of the head unit's own players (USB, Bluetooth, apps)
- *   car.c       speed and Park from HMG-API, the gauge colours
+ *   car.c       speed, Park and the pedal from HMG-API, the car's speed-limit sign, the gauge colours
  *   energy.c    power, efficiency, the trip and the drive history from the car's EV service
  *   drive.c     the light in each mode: music, Auto and Night Drive, effects, gauges; the meter stream
  *   report.c    the lamp test and the problem report
@@ -49,9 +50,10 @@ typedef struct {
 typedef struct {
     char palette[16], preset[16], mode[16], speed_unit[16], eff_unit[16], eff_source[16];
     char gauge_brightness[16], brightness_curve[16];
-    int enabled, debug, min_interval_ms, max_changes_per_s;
-    int speed_low, speed_high, speed_color_low, speed_color_high;
+    int enabled, debug, min_interval_ms, max_changes_per_s, fast_changes, fast_rate;
+    int speed_low, speed_high, speed_color_low, speed_color_high, speed_limit;
     int power_low, power_high, power_color_low, power_color_zero, power_color_high;
+    int pedal_low, pedal_high, pedal_color_low, pedal_color_high;
     int eff_low, eff_high, eff_color_low, eff_color_high;
     int gauge_dim, brightness_fixed, bright_min, bright_max, loudness_range_db, sensitivity;
     int beat_low_hz, beat_high_hz, beat_avg_ms, min_beat_ms, flash_on_beat, flash_ms, beat_step, skip_white;
@@ -89,6 +91,8 @@ int swing_of(int max, int min);
 int swing_low(int max, int swing);
 int effect_mode(void), gauge_mode(void), is_auto(void), night_drive(void), christmas(void), pulse_drive_colour(void);
 int timing_test(void);
+int mode_waits(void);                   /* the mode needs fast light changes, and they're off */
+int paced(void);                        /* fast light changes, at so few a second that each one is picked */
 const char *intensity_name(int i);
 
 /* ---------- outside paths and waits: fixed on the car, moved by the tests ---------- */
@@ -137,9 +141,10 @@ int run_output(char *const argv[], char *out, int len);    /* exit status, or -1
 int first_output_line(const char *prog, const char *arg, char *out, int len);
 
 /* ---------- lamp.c ---------- */
-typedef struct { int valid, r, g, b, bright, drive, dim; } Owner;   /* dim: 1 off, 2 dimmed in the dark, -1 unknown */
+typedef struct { int valid, colours, speed, r, g, b; } Lower;       /* the lower light, as the owner has it (lower.c) */
+typedef struct { int valid, r, g, b, bright, drive, dim; Lower low; } Owner;    /* dim: 1 off, 2 dimmed in the dark, -1 unknown */
 typedef struct { int found, fresh; int v[9]; } LampStatus;
-typedef struct { long colours, brights, sessions; double peak_db; long chk[4]; } LampStats;
+typedef struct { long colours, brights, sessions; double peak_db; long chk[4]; long sent; } LampStats;      /* sent: every command */
 extern Owner base;
 extern LampStats stats;
 extern pid_t pending_pid;
@@ -147,7 +152,10 @@ extern int we_set_dim, we_set_link, pulse_applied;
 extern long long dry_t;
 void reap(void);
 void wait_pending(void);
+int helper_ask(const char *line, int confirm, const char *key, char *out, int len);
+void call_service(char **argv, int confirm);
 void light_rgb(int r, int g, int b, int confirm);
+void light_own_colour(void);            /* the owner's colour, on both lights, while the brightness is ours */
 void light_config(int mode, int data, int confirm);
 void light_bright_raw(int raw, int confirm);
 void lamp_tell(void);
@@ -160,7 +168,7 @@ int saved_load(Owner *o, int *dirty);
 void saved_write(const Owner *o, int dirty);
 void snapshot_base(void);
 void take_over_lamp(int with_check);
-void apply_light(const Owner *o);
+int apply_light(const Owner *o);
 void restore_base(void);
 void link_sync(void);
 void music_dim(void);
@@ -176,6 +184,22 @@ void boot_restore(void);
 int rate_ok(long long t, int beat);
 void rate_note(long long t);
 void rate_reset(void);
+double change_room(void);               /* how many changes may go out right now */
+int change_ok(int spare);
+void change_note(void);
+int take_ok(void);
+int change_wait(void);
+void change_load(void);
+void change_save(void);
+
+/* ---------- lower.c ---------- */
+int lower_read(Lower *o);
+void lower_follow(int r, int g, int b, int confirm);
+void lower_tick(long long t, int late);
+int lower_give_back(const Owner *o);
+int lower_done(const Owner *o);
+int lower_is_ours(void);
+const char *lower_heard(void);
 
 /* ---------- capture (capture_alsa.c on the car, capture_host.c for the Mac build) ---------- */
 typedef struct cap cap_t;
@@ -250,8 +274,24 @@ int park_state(void);
 double night_speed(void);
 int gauge_walk(double v, double lo, double hi, int a, int b);
 int speed_in_kmh(void), eff_in_km(void);
+int gauge_walk_held(double v, double lo, double hi, int a, int b, int held);
 int speed_wheel_index(double kmh);
-int power_wheel_index(double kw);
+int speed_light_index(double kmh, int held);    /* what the light shows: in four steps without fast light changes */
+int speed_line(char *b, int len, double kmh, int idx);  /* for the app */
+int parse_limit_reply(const char *b);   /* the number on the car's speed-limit sign, 0 for none */
+int speed_over(void);                   /* how far over the limit the high colour comes, in the car's unit */
+void limit_tick(long long now);         /* while Speed or Night Drive has the light */
+void limit_forget(void);
+int limit_shown(void);                  /* the limit in use, in the car's unit; 0 for none */
+void speed_range(double *lo, double *hi);   /* what the colours stretch over now, in the car's unit */
+int power_wheel_index(double kw, int held);     /* held: the colour shown now, kept while the reading is close to it; or -1 */
+int pedal_wheel_index(double pct, int held);
+#define PEDAL_TICK_MS 100
+int parse_pedal_reply(const char *b, double *raw);
+int pedal_percent(double raw, long long t, double *pct);
+int read_pedal(double *pct);
+void pedal_load(void);
+void pedal_told(char *b, int len);      /* for the report */
 
 /* ---------- energy.c ---------- */
 extern int trip_scale;
@@ -283,6 +323,9 @@ typedef struct {
     long long last_color, last_bright, flash_until;
     long long test_flash, test_beat;    /* the timing test: its last flash, and Auto's last beat */
     double pulse;
+    int shown;                  /* the wheel index Auto last sent, -1 none */
+    long long cover;            /* whose colours it was one of (au_key) */
+    long long rise_at, fall_at; /* a paced pulse: when it rose, and when it falls (0: none under way) */
 } Drv;
 extern Auto au;
 void drv_reset(Drv *d);
@@ -295,7 +338,9 @@ void effect_forget(void);
 int effect_frame(const char *mode, int c1, int c2, int speed, int lo, int hi, long long t, int *idx, int *level);
 int effect_period_ms(const char *mode, int speed);
 int gauge_step(int *active);
+double pedal_shown(double v, long long t, int calm);
 void gauge_forget(void);
+void gauge_take(void);
 void gauge_brightness_apply(void);
 void meter_open(void);
 void meter_tend(void);

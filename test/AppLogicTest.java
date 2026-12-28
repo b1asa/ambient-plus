@@ -76,7 +76,7 @@ public class AppLogicTest {
 
         // GaugeReadings: each gauge keeps its own reading (the old Now panel showed the last speed under Power)
         GaugeReadings g = new GaugeReadings();
-        check(g.of(Dial.SPEED) == null && g.of(Dial.POWER) == null && g.of(Dial.EFFICIENCY) == null, "readings start empty");
+        check(g.of(Dial.SPEED) == null && g.of(Dial.POWER) == null && g.of(Dial.PEDAL) == null && g.of(Dial.EFFICIENCY) == null, "readings start empty");
         check("42 mph".equals(g.take("speed 42.4", false)), "speed reading: " + g.of(Dial.SPEED));
         check(g.of(Dial.POWER) == null && g.of(Dial.EFFICIENCY) == null, "a speed reading shown under Power or Efficiency");
         check("-13 kW (regen)".equals(g.take("power -12.6", false)) && "-13 kW".equals(g.of(Dial.POWER)),
@@ -84,6 +84,32 @@ public class AppLogicTest {
         check("0 kW".equals(g.take("power -0.4", false)), "near zero is not regen");
         check("3.8 km/kWh".equals(g.take("eff 3.84", true)) && "42 mph".equals(g.of(Dial.SPEED)),
                 "efficiency reading: " + g.of(Dial.EFFICIENCY));
+        check("23%".equals(g.take("pedal 23.4 40", true)) && "23%".equals(g.of(Dial.PEDAL)) && "3.8 km/kWh".equals(g.of(Dial.EFFICIENCY)),
+                "pedal reading: " + g.of(Dial.PEDAL));
+        check(Dial.of("pedal") == Dial.PEDAL && Modes.placeOf("pedal") == Modes.DRIVING && "Pedal".equals(Modes.presetName("b:pedal")), "Pedal's place and preset");
+        check("0.39".equals(CarReadings.pedalText(0.392f)) && "255.0".equals(CarReadings.pedalText(255f)) && "-".equals(CarReadings.pedalText(-1f))
+                && "-".equals(CarReadings.pedalText(null)) && "-".equals(CarReadings.pedalText(Float.NaN)), "the pedal as the helper gives it");
+        // the speed limit: on the Now line, on the range, and the number out of the car's frame
+        check("42 mph".equals(g.take("speed 42.00 30 45", false)) && ", limit 45".equals(GaugeReadings.limit("speed 42.00 30 45"))
+                && ", no speed limit shown".equals(GaugeReadings.limit("speed 42.00 30 0")), "the limit on the Now line");
+        check("".equals(GaugeReadings.limit("speed 42.00 30")) && "".equals(GaugeReadings.limit("power 5 30 45")) && "".equals(GaugeReadings.limit("eff wait")),
+                "no limit on other lines");
+        java.util.Map<String, String> over = new java.util.HashMap<String, String>();
+        check(Dial.SPEED.over(over, false) == -1, "off unless chosen");
+        over.put("speed_limit", "0");
+        check(Dial.SPEED.over(over, false) == 0 && Dial.SPEED.over(over, true) == 0, "at the limit");
+        over.put("speed_limit", "5");
+        check(Dial.SPEED.over(over, false) == 5 && Dial.SPEED.over(over, true) == 10 && Dial.POWER.over(over, false) == -1, "5 mph is 10 km/h, and only Speed's");
+        byte[] sign = new byte[24];
+        check("-".equals(SpeedSign.text(sign)) && "-".equals(SpeedSign.text(new byte[14])) && "-".equals(SpeedSign.text(new byte[0])), "no sign, or a short frame");
+        sign[14] = 65;
+        check("65".equals(SpeedSign.text(sign)), "a sign of 65: " + SpeedSign.text(sign));
+        sign[14] = (byte) 130;
+        check("130".equals(SpeedSign.text(sign)), "a sign of 130: " + SpeedSign.text(sign));
+        for (int v : new int[] {255, 254, 47, 165, 1}) {
+            sign[14] = (byte) v;
+            check("-".equals(SpeedSign.text(sign)), v + " isn't a sign: " + SpeedSign.text(sign));
+        }
         check(g.take("eff wait", true) == null && GaugeReadings.waiting("eff wait") && "3.8 km/kWh".equals(g.of(Dial.EFFICIENCY)),
                 "a wait keeps the last efficiency reading");
         check(g.take("power x", false) == null && "0 kW".equals(g.of(Dial.POWER)), "a bad value is ignored");
@@ -103,6 +129,27 @@ public class AppLogicTest {
         for (String[] m : Modes.listed(Modes.MUSIC, false)) check(!m[0].equals(Season.MODE), "listed out of season: " + m[0]);
         check(Modes.listed(Modes.EFFECTS, false) == Modes.TABLE[Modes.EFFECTS], "listed: the other places as they are");
         check(Modes.placeOf(Season.MODE) == Modes.MUSIC && Modes.presetName("b:christmas").equals("Christmas"), "Christmas's place and preset");
+
+        // fast light changes: the modes that wait for them are the service's (mode_waits; test_lamp.c has the same list)
+        String quick = " spectrum pulse beat power pedal drivepulse alternate breathe rainbow ";
+        for (String[][] place : Modes.TABLE) for (String[] m : place) {
+            check(Modes.quick(m[0]) == quick.contains(" " + m[0] + " "), "waits for fast light changes: " + m[0]);
+            check(Modes.about(m[0], true).length() > 10 && Modes.about(m[0], false).length() > 10, "about " + m[0]);
+        }
+        check(Modes.about("auto", true).equals(Modes.TABLE[Modes.MUSIC][0][2]) && !Modes.about("auto", false).equals(Modes.about("auto", true)),
+                "Auto's two descriptions");
+        for (String q : quick.trim().split(" ")) check(Modes.about(q, false).equals(Modes.about(q, true)), "one description: " + q);
+        check(LightsActivity.waitText(1).equals("10 s") && LightsActivity.waitText(41).equals("50 s") && LightsActivity.waitText(90).equals("90 s")
+                && LightsActivity.waitText(91).equals("2 min") && LightsActivity.waitText(600).equals("10 min"), "waits");
+        int[] ends = {44, 22};
+        Dial.steps = true;
+        java.util.TreeSet<Integer> four = new java.util.TreeSet<Integer>();
+        for (int i = 0; i <= 200; i++) four.add(Dial.SPEED.colourAt(i / 200.0, 0, 120, ends));
+        check(four.size() == 4 && Dial.SPEED.colourAt(0, 0, 120, ends) == 44 && Dial.SPEED.colourAt(1, 0, 120, ends) == 22
+                && Dial.SPEED.colourAt(0.24, 0, 120, ends) == 44 && Dial.SPEED.colourAt(0.76, 0, 120, ends) == 22, "Speed in four steps: " + four);
+        Dial.steps = false;
+        check(Dial.SPEED.colourAt(0.24, 0, 120, ends) != 44, "and in every colour");
+
         Season s = new Season();
         boolean early = false;
         for (int i = 0; i < 4; i++) early |= s.tap(1000 + i * 300);

@@ -91,9 +91,10 @@ void guard_tell(const char *why) {
 
 /* ---------- the car's readings through the helper ----------
    "7 speed\n" is answered "7 speed 43.20\n", "7 gear.park\n" with "7 gear.park 1\n" (both asked on NEMESIS only), and
-   "7 hev.71\n", a motor value, with "7 hev.71 1234\n"; "-" for no value, "?" when it can't be read there. The number tells
-   an answer that came too late from the one waited for. Asked from more than one thread. "0 covers\n" (car_link_tell) is no
-   question: it has the app's PhoneArt started, and a line numbered 0 says why it couldn't be. */
+   "7 hev.71\n", a motor value, with "7 hev.71 1234\n", as is "7 speed.limit\n" with "7 speed.limit 45\n"; "-" for no value,
+   "?" when it can't be read there. The number tells an answer that came too late from the one waited for. Asked from more
+   than one thread. "0 covers\n" (car_link_tell) is no question: it has the app's PhoneArt started, and a line numbered 0
+   says why it couldn't be. */
 #define COVER_LINES 50          /* of those in the log, for one run of the service */
 #define ASK_MS 1000
 #define ASK_MISSES 5            /* unanswered in a row: the car's service hangs, so leave it alone for a while */

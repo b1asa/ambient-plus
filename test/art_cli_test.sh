@@ -13,6 +13,7 @@ conf() {   # conf <name> key=value...: a settings dir
     for kv in "$@"; do echo "${kv#*=}" > "$d/${kv%%=*}"; done
     echo "$d"
 }
+export AP_FAST=25      # every colour is sent: without the pacing of fast light changes
 run() { "$BIN" --analyze "$SONG" "$@" 2>&1; }
 dry() { grep -o 'DRY rgb [0-9 ]*' | sort; }
 # the wheel indexes of the cover's palette, from the "artwork: ..." line

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The light in each mode: Beat, Spectrum and Pulse; Auto and Night Drive; the effects; the gauges. And the meters. */
+/* The light in each mode: Beat, Spectrum and Pulse; Auto and Night Drive; the effects; the gauges. And the meters.
+   light_rgb sends the upper light's colour; lower_tick lets the lower light, where there is one, catch up with it. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -15,9 +16,15 @@
 
 #define BEAT_GUARD_MS 40        /* least time between two commands of a kind on a beat */
 #define EFFECT_TICK_MS 250
+#define GAUGE_COLOUR_MS 100     /* least time between two colours of a gauge; twice that where two lights change together */
 #define TEST_FLASH_MS 150       /* the timing test: how long each flash lasts, */
 #define TEST_BEAT_MS 500        /* with nothing playing, one every so often (120 a minute), */
 #define TEST_WAIT_MS 2500       /* and with no beat from Auto for this long, one on each beat as it's heard */
+#define PULSE_GAP_MS 900        /* paced: least time from one pulse to the next (every other beat at 120 a minute), and */
+#define SETTLE_GAP_MS 1000      /* between two changes of the brightness that aren't a pulse */
+#define CALM_GAP_MS 3000        /* without fast light changes: least time between two colours, */
+#define CALM_PART_MS 20000      /* before a new part of the song brings one, */
+#define CALM_SPARE 10           /* and how many changes that leaves for the next covers */
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -26,6 +33,8 @@ void drv_reset(Drv *d) {
     d->last_color = d->last_bright = d->flash_until = 0;
     d->test_flash = d->test_beat = -100000;
     d->pulse = 0;
+    d->shown = -1;
+    d->cover = d->rise_at = d->fall_at = 0;
 }
 
 /* ---------- Auto and Night Drive (auto.c does the listening) ---------- */
@@ -129,6 +138,60 @@ static void send_level(Drv *d, int level, long long t) {
     d->last_bright = t;
 }
 
+/* Auto, Christmas and Night Drive without fast light changes: one level, and a new colour for a new cover and for a new part
+   of the song (in Night Drive for the next step of the speed) */
+static void drive_calm(Drv *d, const AutoOut *o, long long t) {
+    int idx = d->shown;
+    if (night_drive()) idx = o->idx;
+    else if (idx < 0 || d->cover != au_key) idx = au.pal.n ? au.pal.idx[0] : o->idx;
+    else if (o->section && t - d->last_color >= CALM_PART_MS && change_room() > CALM_SPARE) {
+        idx = o->idx;
+        for (int i = 0; i < au.pal.n && idx == d->shown; i++) idx = au.pal.idx[i];
+    }
+    int key = wheel_rgb(idx);
+    if (key == d->sent_rgb) { d->shown = idx; d->cover = au_key; }
+    else if ((d->sent_rgb < 0 || t - d->last_color >= CALM_GAP_MS) && rate_ok(t, 1)) {
+        send_rgb_key(d, key, t);
+        d->shown = idx;
+        d->cover = au_key;
+        if (C.debug) say("colour #%d%s", idx, o->section ? " for a new part" : "");
+        if (pending_pid) return;
+    }
+    if (C.bright_max != d->sent_level && rate_ok(t, 1)) send_level(d, C.bright_max, t);
+}
+
+/* Fast light changes, paced: a pulse is two changes, up on the beat and down after it, so not every beat gets one. The
+   bar's first beat does, after its colour; the third where that leaves enough for the next bar, and in slow songs any. */
+static void drive_paced(Drv *d, const AutoOut *o, int want, int rest, long long t) {
+    double beat = au.period * au.hop_ms;
+    int key = wheel_rgb(o->idx), colour = lower_is_ours() ? 2 : 1;
+    if (key != d->sent_rgb && (o->urgent || t - d->last_color >= SETTLE_GAP_MS) && rate_ok(t, 1)) {
+        send_rgb_key(d, key, t);
+        if (C.debug >= 2) say("colour #%d%s", o->idx & 63, o->urgent ? " on the beat" : "");
+        if (pending_pid) return;
+    }
+    if (d->fall_at) {
+        if (t < d->fall_at) return;
+        if (rest != d->sent_level && !rate_ok(t, 1)) return;
+        if (rest != d->sent_level) send_level(d, rest, t);
+        d->fall_at = 0;
+        return;
+    }
+    if (o->urgent && want > d->sent_level && want >= rest + 2) {
+        int at = (au.bar_pos - au.down_pos) & 3, ok = 0;
+        double left = change_room() - 2;
+        if (o->section || o->downbeat || !o->beat) ok = left >= 0 && t - d->rise_at >= PULSE_GAP_MS / 2;
+        else if (at == 2 || beat >= PULSE_GAP_MS) ok = left >= 0 && left + C.fast_rate * (4 - at) * beat / 1000 >= 2 + colour;
+        if (!ok || !rate_ok(t, 1)) return;
+        send_level(d, want, t);
+        d->rise_at = t;
+        d->fall_at = t + clampi(beat > 0 ? (int)(0.45 * beat) : 300, 200, 450);
+        return;
+    }
+    if (d->sent_level < 0 || (abs(rest - d->sent_level) >= 2 && t - d->last_bright >= SETTLE_GAP_MS && change_room() >= 2 + colour))
+        if (rate_ok(t, 1)) send_level(d, rest, t);
+}
+
 static void drive_auto(Drv *d, Ana *a, Frame f, long long t) {
     static long long last_info = -100000;
     static int last_checked, last_talk, last_tier = -1;
@@ -141,6 +204,7 @@ static void drive_auto(Drv *d, Ana *a, Frame f, long long t) {
         int w = brightest_wheel();
         if (o.beat) d->test_beat = t;
         int flash = o.beat || (f.beat && t - d->test_beat > TEST_WAIT_MS);
+        if (paced() && t - d->test_flash < PULSE_GAP_MS) flash = 0;
         if (flash) d->test_flash = t;
         if (g_dry && o.beat) say("AUTO beat t=%lld", t);
         int want = t - d->test_flash < TEST_FLASH_MS ? 10 : 1;
@@ -178,12 +242,14 @@ static void drive_auto(Drv *d, Ana *a, Frame f, long long t) {
     }
     if (night_drive()) {
         double v = night_speed();
-        o.idx = speed_wheel_index(v < 0 ? 0 : v);   /* no reading yet: the low-speed colour */
+        o.idx = speed_light_index(v < 0 ? 0 : v, d->shown);     /* no reading yet: the low-speed colour */
     }
     int span = C.bright_max - C.bright_min;
     int want = C.bright_min + (int)lround(o.level * span);
     reap();
     if (pending_pid) return;    /* a service call (no helper) still on its way: one at a time */
+    if (!C.fast_changes) { drive_calm(d, &o, t); return; }
+    if (paced()) { drive_paced(d, &o, want, C.bright_min + (int)lround(o.rest * span), t); return; }
     int key = wheel_rgb(o.idx);
     if (key != d->sent_rgb && (o.urgent || t - d->last_color >= 80) && rate_ok(t, o.urgent)) {
         send_rgb_key(d, key, t);
@@ -204,10 +270,22 @@ static void drive_auto(Drv *d, Ana *a, Frame f, long long t) {
 }
 
 /* ---------- Beat, Spectrum, Pulse ---------- */
-void drive_music(Drv *d, Ana *a, Frame f, long long t) {
-    if (is_auto()) { drive_auto(d, a, f, t); return; }
-    int beat = f.beat;
-    if (beat && C.flash_on_beat) d->flash_until = t + C.flash_ms;
+/* paced: up on a beat and down after it. In Pulse it stays up longer with more Glow */
+static void pulse_paced(Drv *d, int beat, long long t) {
+    if (d->fall_at) {
+        if (t < d->fall_at || !rate_ok(t, 1)) return;
+        send_level(d, C.bright_min, t);
+        d->fall_at = 0;
+    } else if (beat && t - d->rise_at >= PULSE_GAP_MS && change_room() >= 2 && rate_ok(t, 1)) {
+        send_level(d, C.bright_max, t);
+        d->rise_at = t;
+        d->fall_at = t + (strcmp(C.mode, "pulse") ? clampi(C.flash_ms, 150, 500) : 150 + 3 * C.pulse_decay);
+    } else if (d->sent_level < 0 && rate_ok(t, 1)) send_level(d, C.bright_min, t);
+}
+
+static void drive_plain(Drv *d, Ana *a, Frame f, long long t) {
+    int beat = f.beat, slow = paced();
+    if (beat && C.flash_on_beat && !slow) d->flash_until = t + C.flash_ms;
     int flashing = t < d->flash_until;
     int pulse = !strcmp(C.mode, "pulse"), use_art = art_active();
     int key = -1, level, idx = -1;
@@ -250,10 +328,25 @@ void drive_music(Drv *d, Ana *a, Frame f, long long t) {
         }
         if (pending_pid) return;    /* through service call: the brightness waits for the next block */
     }
+    if (slow && (pulse || (C.flash_on_beat && !strcmp(C.mode, "spectrum")))) { pulse_paced(d, beat, t); return; }
+    if (slow) {     /* Color Steps' colours take most of the room: its level is steady, or goes with the loudness now and then */
+        if (C.flash_on_beat) level = C.bright_max;
+        if (d->sent_level < 0 ? rate_ok(t, 1) : abs(level - d->sent_level) >= 2 && t - d->last_bright >= SETTLE_GAP_MS && rate_ok(t, 0))
+            send_level(d, level, t);
+        return;
+    }
     int fast = beat && (flashing || pulse);
     int worth = d->sent_level < 0 || abs(level - d->sent_level) >= 2 || level == C.bright_max || level == C.bright_min || pulse || fast;
     if (level != d->sent_level && worth && t - d->last_bright >= (fast ? beat_iv : C.min_interval_ms) && rate_ok(t, beat))
         send_level(d, level, t);
+}
+
+void drive_music(Drv *d, Ana *a, Frame f, long long t) {
+    if (mode_waits()) return;
+    lower_tick(t, 1);
+    if (is_auto()) drive_auto(d, a, f, t);
+    else drive_plain(d, a, f, t);
+    lower_tick(t, 0);
 }
 
 /* ---------- effects: Solid, Alternate, Breathe, Rainbow, Christmas's fairy lights, the timing test's steady flashes ----------
@@ -262,9 +355,12 @@ void drive_music(Drv *d, Ana *a, Frame f, long long t) {
    every EFFECT_TICK_MS at most, so Breathe sends at most 4 brightness commands a second.
    Christmas, while no music plays: each of its colours glows for XMAS_GLOW_MS, faded in and out so they swap in the
    dark; at the fast speed the glow also twinkles, a tick at full brightness every second or two.
-   The timing test, while no music plays: a flash twice a second, so pressing its button always shows. */
+   The timing test, while no music plays: a flash twice a second (once, when paced), so pressing its button always shows.
+   Paced, whatever can't be sent is left out, and what shows is always the newest. */
 #define XMAS_GLOW_MS 8000
 #define XMAS_FADE_MS 1500
+#define XMAS_CALM "candles"     /* Christmas without music and without fast light changes: each colour stays XMAS_CALM_MS */
+#define XMAS_CALM_MS 120000
 
 static int twinkles(long long tick) {       /* the same tick always gives the same answer: nothing to keep */
     unsigned h = (unsigned)tick * 2654435761u;
@@ -277,7 +373,8 @@ int effect_period_ms(const char *mode, int speed) {
     static const int alt[3] = { 12000, 6000, 2400 }, br[3] = { 8000, 5000, 2500 }, rb[3] = { 90000, 45000, 20000 };
     speed = clampi(speed, 0, 2);
     if (!strcmp(mode, "christmas")) return XMAS_GLOW_MS;
-    if (!strcmp(mode, "timing")) return TEST_BEAT_MS;
+    if (!strcmp(mode, XMAS_CALM)) return XMAS_CALM_MS;
+    if (!strcmp(mode, "timing")) return paced() ? 2 * TEST_BEAT_MS : TEST_BEAT_MS;
     return !strcmp(mode, "alternate") ? alt[speed] : !strcmp(mode, "breathe") ? br[speed] : rb[speed];
 }
 
@@ -312,6 +409,8 @@ int effect_frame(const char *mode, int c1, int c2, int speed, int lo, int hi, lo
         *idx = christmas_colour((int)(t / T % 4));
         *level = lo + (int)lround((hi - lo) * glow);
         next = EFFECT_TICK_MS - (int)(t % EFFECT_TICK_MS);
+    } else if (!strcmp(mode, XMAS_CALM)) {
+        *idx = christmas_colour((int)(t / T % 4));
     } else if (!strcmp(mode, "timing")) {
         int in = (int)(t % T);
         *level = in < TEST_FLASH_MS ? hi : lo;
@@ -324,10 +423,20 @@ static struct { char mode[16]; long long t0; int sent_idx, sent_level, dim; } ef
 
 void effect_forget(void) { ef.mode[0] = 0; ef.dim = -1; }
 
+/* once in a while in the log: why the light is still the owner's */
+static int can_take(void) {
+    static long long told;
+    if (take_ok()) return 1;
+    if (!told || now_ms() - told > 600000) say("120 changes an hour is the most without fast light changes: the owner's light stays for now");
+    told = now_ms();
+    return 0;
+}
+
 int effect_step(long long t, int *active) {
     int test = timing_test();
-    const char *mode = test ? "timing" : C.mode;
+    const char *mode = test ? "timing" : christmas() && !C.fast_changes ? XMAS_CALM : C.mode;
     if (!*active) {
+        if (!can_take()) return 500;
         snapshot_base();
         take_over_lamp(1);
         *active = 1;
@@ -336,7 +445,7 @@ int effect_step(long long t, int *active) {
     }
     if (strcmp(ef.mode, mode)) { snprintf(ef.mode, sizeof ef.mode, "%s", mode); ef.t0 = t; ef.sent_idx = ef.sent_level = -1; }
     if (ef.dim != C.gauge_dim) { gauge_dim_apply(); ef.dim = C.gauge_dim; }
-    int speed = christmas() ? 2 : C.effect_speed;
+    int speed = christmas() && !paced() ? 2 : christmas() ? 1 : C.effect_speed;
     if (speed > 1 && C.auto_drive_calm && park_state() != 1) speed = 1;   /* calmer while driving: medium at most */
     int hi = clampi(C.bright_max, 1, 10), lo = !strcmp(C.mode, "breathe") || christmas() ? clampi(C.bright_min, 1, hi) : hi;
     if (test) { hi = 10; lo = 1; }
@@ -344,21 +453,44 @@ int effect_step(long long t, int *active) {
     check_tick();
     reap();
     if (pending_pid) return 20;     /* the last command is still on its way */
+    lower_tick(t, 0);
     if (idx != ef.sent_idx) {
+        if (!change_ok(0)) return next < 100 ? next : 100;
         light_rgb(WR[idx], WG[idx], WB[idx], 0);
+        lower_tick(t, 0);
         ef.sent_idx = idx;
         return level != ef.sent_level ? 40 : next;
     }
-    if (level != ef.sent_level) { light_bright_raw(level + 1, 0); ef.sent_level = level; }
+    if (level != ef.sent_level) {       /* paced: one is kept for the next colour, which mustn't come late */
+        if (!change_ok(paced() && ef.sent_level >= 0 && strcmp(mode, "timing"))) return next < 100 ? next : 100;
+        light_bright_raw(level + 1, 0);
+        ef.sent_level = level;
+    }
     return next;
 }
 
-/* ---------- gauges: Speed, Power, Efficiency ---------- */
+/* ---------- gauges: Speed, Power, Pedal, Efficiency ---------- */
 static struct {
-    int sent_idx; long long last_color, last_good, told, eff_at; double eff; char bright_key[40];
-} G = { -1, 0, 0, 0, 0, 0, "" };
+    int sent_idx; long long last_color, last_good, told, eff_at, foot_at; double eff, foot; char bright_key[40];
+} G = { -1, 0, 0, 0, 0, 0, 0, 0, "" };
 
-void gauge_forget(void) { G.sent_idx = -1; G.last_color = G.last_good = G.told = G.eff_at = 0; }
+void gauge_forget(void) { G.sent_idx = -1; G.last_color = G.last_good = G.told = G.eff_at = G.foot_at = 0; }
+
+/* the lamp comes from the music or an effect, and is ours already */
+void gauge_take(void) { gauge_forget(); G.last_good = now_ms(); G.bright_key[0] = 0; link_sync(); }
+
+/* The pedal as the light shows it: a push at once, a foot that eases off (or trembles) as a fade, a longer one with calmer
+   while driving. */
+#define PEDAL_PUSH 4            /* percent: more than a foot holding still moves it */
+#define PEDAL_FADE_MS 200
+#define PEDAL_CALM_MS 500
+double pedal_shown(double v, long long t, int calm) {
+    double way = 1 - exp(-(double)(t - G.foot_at) / (calm ? PEDAL_CALM_MS : PEDAL_FADE_MS));
+    if (!G.foot_at || t < G.foot_at || v - G.foot > PEDAL_PUSH || fabs(v - G.foot) < 0.3) G.foot = v;
+    else G.foot += (v - G.foot) * way;
+    G.foot_at = t;
+    return G.foot;
+}
 
 void gauge_brightness_apply(void) {
     gauge_dim_apply();
@@ -373,9 +505,11 @@ int gauge_step(int *active) {
     long long now = now_ms();
     double v = 0;
     int ok, km = eff_in_km();
+    lower_tick(now, 1);
     const char *what = C.mode;
-    if (!strcmp(C.mode, "speed")) ok = read_speed(&v);
+    if (!strcmp(C.mode, "speed")) { ok = read_speed(&v); limit_tick(now); }
     else if (!strcmp(C.mode, "power")) ok = read_power(&v);
+    else if (!strcmp(C.mode, "pedal")) ok = read_pedal(&v);
     else {
         what = "efficiency";
         if (!strcmp(C.eff_source, "average") && G.eff_at && now - G.eff_at < 5000) { v = G.eff; ok = 1; }
@@ -402,7 +536,9 @@ int gauge_step(int *active) {
         return 0;
     }
     G.last_good = now;
-    if (!*active) {
+    int ours = *active || can_take();
+    if (!ours) { }
+    else if (!*active) {
         snapshot_base();
         take_over_lamp(1);
         *active = 1;
@@ -412,25 +548,29 @@ int gauge_step(int *active) {
     } else {
         char k[40];
         snprintf(k, sizeof k, "%s %d", C.gauge_brightness, C.gauge_dim);
-        if (strcmp(k, G.bright_key)) gauge_brightness_apply();
+        if (strcmp(k, G.bright_key) && change_ok(1)) gauge_brightness_apply();
     }
     int idx;
-    if (!strcmp(C.mode, "speed")) idx = speed_wheel_index(v);
-    else if (!strcmp(C.mode, "power")) idx = power_wheel_index(v);
+    if (!strcmp(C.mode, "speed")) idx = speed_light_index(v, G.sent_idx);
+    else if (!strcmp(C.mode, "power")) idx = power_wheel_index(v, G.sent_idx);
+    else if (!strcmp(C.mode, "pedal")) idx = pedal_wheel_index(pedal_shown(v, now, C.auto_drive_calm && park_state() != 1), G.sent_idx);
     else idx = gauge_walk(v, C.eff_low / 10.0, C.eff_high / 10.0, C.eff_color_low, C.eff_color_high);
     check_tick();
     reap();
-    if (idx != G.sent_idx && !pending_pid && now - G.last_color >= C.min_interval_ms) {
+    int apart = C.fast_changes || !G.last_color ? GAUGE_COLOUR_MS * (lower_is_ours() ? 2 : 1) - 5 : CALM_GAP_MS;
+    if (ours && idx != G.sent_idx && !pending_pid && now - G.last_color >= apart && rate_ok(now, 1)) {
         light_rgb(WR[idx], WG[idx], WB[idx], 0);
+        rate_note(now);
         G.sent_idx = idx;
         G.last_color = now;
         if (C.debug) say("%s %.2f: colour #%d", C.mode, v, idx);
     }
+    lower_tick(now, 0);
     if (now - G.told < 240) return 0;       /* the app's numbers: 4 a second are enough to read */
     G.told = now;
     char b[64];
-    double shown = !strcmp(C.mode, "speed") && !speed_in_kmh() ? v / KMH_PER_MPH : v;
-    int n = snprintf(b, sizeof b, "%s %.2f %d\n", !strcmp(C.mode, "efficiency") ? "eff" : C.mode, shown, idx);
+    int n = !strcmp(C.mode, "speed") ? speed_line(b, sizeof b, v, idx)
+        : snprintf(b, sizeof b, "%s %.2f %d\n", !strcmp(C.mode, "efficiency") ? "eff" : C.mode, v, idx);
     meter_broadcast(b, n);
     return 0;
 }
@@ -490,6 +630,9 @@ void meter_tend(void) {
     if (told && now - told < 1000 && now >= told) return;
     told = now;
     lamp_tell();
+    char b[40];     /* seconds until a change that is waiting can go out (0: none is), and Park: 1, 0 or -1 for not known */
+    int n = snprintf(b, sizeof b, "changes %d %d\n", change_wait(), park_state());
+    meter_broadcast(b, n);
 }
 
 void meter_broadcast(const char *b, int n) {

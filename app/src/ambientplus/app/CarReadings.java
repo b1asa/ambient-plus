@@ -19,10 +19,11 @@ import java.lang.reflect.Method;
 
 /**
  * What the car says, for ambientd, from the head unit's own services. Only read, and only when asked: "7 hev.71" on file 3,
- * a motor or trip value, is answered "7 hev.71 1234" on file 4. On NEMESIS also "8 speed" with "8 speed 43.2" (km/h) and
- * "9 gear.park" with "9 gear.park 1" (0 out of Park). "-" when the car doesn't say. A thread of its own in the lamp's
- * helper (LampBridge), so a slow answer never holds up the light. Everything the car's software has of its own is found by
- * name while running.
+ * a motor or trip value, is answered "7 hev.71 1234" on file 4, and "7 speed.limit" with "7 speed.limit 45", the number on the
+ * car's speed-limit sign ("speed.sign": with the frame it comes from). On NEMESIS also "8 speed" with "8 speed 43.2" (km/h),
+ * "9 gear.park" with "9 gear.park 1" (0 out of Park) and "10 pedal.accel" with "10 pedal.accel 12.55" (the car's own
+ * number). "-" when the car doesn't say. A thread of its own in the lamp's helper (LampBridge), so a slow answer never
+ * holds up the light. Everything the car's software has of its own is found by name while running.
  * "0 covers" is no question: it has Android start the app's PhoneArt, and only a failure is answered, "0 " and what it was.
  */
 final class CarReadings extends Thread {
@@ -84,9 +85,12 @@ final class CarReadings extends Thread {
         }
     }
 
-    private final Source speed = new Source("tm_hscan_service", "com.hkmc.telematics.hscan.tm_interface.ITM_HSCANService$Stub",
-            "/system/framework/com.hkmc.ext.hcan.jar", "getCarSpeed", (byte) 0);
+    private static final String CAN = "tm_hscan_service", CAN_STUB = "com.hkmc.telematics.hscan.tm_interface.ITM_HSCANService$Stub",
+            CAN_JAR = "/system/framework/com.hkmc.ext.hcan.jar";
+    private final Source speed = new Source(CAN, CAN_STUB, CAN_JAR, "getCarSpeed", (byte) 0);
+    private final Source pedal = new Source(CAN, CAN_STUB, CAN_JAR, "getAccelPdlVal");
     private final Source park = new Source("com.hkmc.micom.system", "com.hkmc.micom.ISystemService$Stub", null, "getGearPStatus");
+    private final SpeedSign sign = new SpeedSign();
     private IBinder ev;
     private String evToken;
     private long evRestUntil;
@@ -144,8 +148,12 @@ final class CarReadings extends Thread {
     }
 
     private String answer(String name) {
+        if (name.equals("speed.limit")) return sign.answer();
+        if (name.equals("speed.sign")) return sign.look();
+        sign.rest();
         if (name.equals("speed")) return speedText(speed.read());
         if (name.equals("gear.park")) return parkText(park.read());
+        if (name.equals("pedal.accel")) return pedalText(pedal.read());
         if (name.startsWith("hev.")) return motor(Integer.parseInt(name.substring(4)));
         return "-";
     }
@@ -185,6 +193,12 @@ final class CarReadings extends Thread {
     static String speedText(Number kmh) {
         double v = kmh == null ? -1 : kmh.doubleValue();
         return v >= 0 && v <= 400 ? String.valueOf(Math.round(v * 100) / 100.0) : "-";
+    }
+
+    /** percent, or 0 to 255: ambientd finds out which; "-" for neither */
+    static String pedalText(Number p) {
+        double v = p == null ? -1 : p.doubleValue();
+        return v >= 0 && v <= 255.5 ? String.valueOf(Math.round(v * 100) / 100.0) : "-";
     }
 
     /** the car says 1 in Park */

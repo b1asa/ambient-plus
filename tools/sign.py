@@ -23,10 +23,13 @@ import sys
 import tempfile
 import zipfile
 
-# NEMESIS store compatibility (tools/nemesis_package.py): only the cars Ambient+ is made for. os= holds globs of ro.build.product, models= the
-# unit's /system/onebin folder names.
-TESTED_OS = "CVEV.USA.*.*,SG2EV.USA.*.*,NEEV.USA.*.*,NEEV23.USA.*.*,NEEV23SE.USA.*.*,CEEV.USA.*.*"
-TESTED_MODELS = "cvev_us,sg2ev_us,neev_us,neev23_us,neev23se_us,ceev_us"
+# NEMESIS store compatibility (tools/nemesis_package.py): the cars Ambient+ is made for, which NEMESIS installs it on without a warning.
+# os= holds globs of ro.build.product (CEEV.CAN.*.*), models= the unit's /system/onebin folder names (ceev_ca).
+CARS = ("CVEV", "SG2EV", "NEEV", "NEEV23", "NEEV23SE", "CEEV")      # EV6, Niro EV, Ioniq 5 (three), Ioniq 6
+COUNTRIES = (("USA", "us"), ("CAN", "ca"))
+MORE_OS = ("CEEV.SGP.*.*",)      # one car of a country: the Ioniq 6 in Singapore. Its folder name isn't known, and the software's name is enough
+FITS_OS = ",".join(["%s.%s.*.*" % (car, c) for c, _ in COUNTRIES for car in CARS] + list(MORE_OS))
+FITS_MODELS = ",".join("%s_%s" % (car.lower(), c) for _, c in COUNTRIES for car in CARS)
 KEYLIKE = (".key", ".p12", ".pfx", ".pem", ".jks", ".keystore")
 
 

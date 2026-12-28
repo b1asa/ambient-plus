@@ -15,7 +15,7 @@ def run(mode, speed=None):
         for k, v in {"mode": mode, "speed_unit": "kmh", "speed_low": 0, "speed_high": 120,
                      "speed_color_low": 44, "speed_color_high": 22}.items():
             open(os.path.join(d, k), "w").write(f"{v}\n")
-        env = dict(os.environ)
+        env = dict(os.environ, AP_FAST="25")   # without the pacing of fast light changes: rate_test.py has that
         env.pop("AP_SPEED", None)
         if speed is not None:
             env["AP_SPEED"] = str(speed)

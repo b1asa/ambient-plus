@@ -108,6 +108,7 @@ static void car_keys(void) {
     else add("peak=none");
     add("silence=%d", C.silence_db);
     add("sent=%ld/%ld", stats.colours, stats.brights);
+    add("fast=%s all=%ld", C.fast_changes ? "on" : "off", stats.sent);     /* fast light changes; every command since the service started */
     add("chk=%ld/%ld/%ld/%ld", stats.chk[0], stats.chk[1], stats.chk[2], stats.chk[3]);
 }
 
@@ -127,6 +128,13 @@ static void car_readings(void) {
     int park = asked ? parse_park_reply(b) : -1;
     if (park >= 0) add("park=%s", park ? "yes" : "no");
     else add("park=none (%.60s)", asked ? b : "no answer");
+    double pct;
+    int foot = read_pedal(&pct);
+    pedal_told(b, sizeof b);
+    add("pedal=%s%s", b, foot || !strcmp(b, "none") ? "" : " (not used now)");
+    asked = car_link_ask("speed.sign", b, sizeof b);        /* the car's speed-limit sign, and the frame that says so */
+    b[strcspn(b, "\r\n")] = 0;
+    add("limit=%.100s", asked && !strncmp(b, "speed.sign ", 11) ? b + 11 : "none (no answer)");
     int got = 0, n = sizeof flags / sizeof flags[0];
     for (int i = 0; i < n; i++) {
         int v, ok = hev_get(flags[i], &v);
@@ -158,8 +166,8 @@ static int rgb_is(const LampStatus *s, int r, int g, int b) {
 
 static const char *const cname[3] = { "red", "green", "blue" };
 
-/* red, green and blue from the wheel in use: how many the lamp took */
-static int show_colours(int *answered, int *dm) {
+/* red, green and blue from the wheel in use: how many the lamp took, and the lower light of a car with two */
+static int show_colours(int *answered, int *dm, int *low) {
     static const int colours[3] = { 22, 44, 0 };
     int took = 0;
     LampStatus s;
@@ -168,6 +176,11 @@ static int show_colours(int *answered, int *dm) {
         flush(cname[i]);
         light_rgb(WR[w], WG[w], WB[w], 1);
         hold();
+        Lower l;
+        if (lower_is_ours() && lower_read(&l)) {
+            if (l.r == WR[w] && l.g == WG[w] && l.b == WB[w]) ++*low;
+            else say("lamp test: sent %d %d %d, the lower light reports %d %d %d", WR[w], WG[w], WB[w], l.r, l.g, l.b);
+        }
         if (!lamp_read(&s)) continue;
         ++*answered;
         *dm = s.v[8];
@@ -197,18 +210,20 @@ void lamp_test_run(void) {
     snapshot_base();
     if (base.valid) add("user=%d,%d,%d,%d,%d", base.r, base.g, base.b, base.bright, base.drive);
     else add("user=unknown");
+    add("low=%s", lower_heard()[0] ? lower_heard() : "?");      /* mode, colours, speed, r g b and the calls' numbers; "0 0": one light */
     add("dim=%d", dim);
     flush("start");
     take_over_lamp(0);              /* the test is the check */
 
-    int answered = 0, dm = -1, cok = show_colours(&answered, &dm);
+    int answered = 0, dm = -1, low = 0, cok = show_colours(&answered, &dm, &low), two = lower_is_ours();
     add("wheel=%s", active_palette);
     add("c=%d/3", cok);
+    if (two) add("lc=%d/3", low);
     add("dm=%d", answered ? dm : -1);
     if (answered == 3 && !cok && !stop_flag) {      /* it answers, yet takes none of them: the other make's, then */
-        int hyundai = !strcmp(active_palette, "hyundai"), again = 0;
+        int hyundai = !strcmp(active_palette, "hyundai"), again = 0, low2 = 0;
         wheel_use(!hyundai);
-        int took = show_colours(&again, &dm);
+        int took = show_colours(&again, &dm, &low2);
         add("wheel2=%s", active_palette);
         add("c2=%d/3", took);
         say("lamp test: the %s wheel's colours, %d/3", active_palette, took);
